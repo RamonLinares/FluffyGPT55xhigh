@@ -330,48 +330,17 @@ button {
 .touch-controls {
   position: absolute;
   z-index: 4;
-  left: calc(env(safe-area-inset-left) + 18px);
   right: calc(env(safe-area-inset-right) + 18px);
   bottom: calc(env(safe-area-inset-bottom) + 18px);
   display: flex;
   align-items: end;
-  justify-content: space-between;
+  justify-content: flex-end;
   pointer-events: none;
 }
 
-.joystick,
 .action-pad {
   pointer-events: auto;
   touch-action: none;
-}
-
-.joystick {
-  position: relative;
-  width: 106px;
-  height: 106px;
-  border: 1px solid rgba(255, 255, 255, 0.66);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.3);
-  box-shadow:
-    inset 0 0 0 12px rgba(255, 255, 255, 0.18),
-    0 16px 42px rgba(80, 97, 140, 0.16);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-}
-
-.joystick-knob {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 42px;
-  height: 42px;
-  margin: -21px 0 0 -21px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 34% 28%, #ffffff 0 18%, transparent 20%),
-    linear-gradient(145deg, #ffd2e0, #9de9ff);
-  box-shadow: 0 8px 20px rgba(97, 115, 154, 0.22);
-  transition: transform 60ms linear;
 }
 
 .action-pad {
@@ -578,11 +547,6 @@ button {
 @media (max-height: 620px) {
   .quest-ribbon {
     bottom: calc(env(safe-area-inset-bottom) + 94px);
-  }
-
-  .joystick {
-    width: 92px;
-    height: 92px;
   }
 
   .action-pad {

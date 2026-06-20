@@ -38,6 +38,7 @@ export function App() {
   const gameRef = useRef<PlanetGame | null>(null);
   const lastPlanetKeyRef = useRef('');
   const lastSurfaceTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const activeMovePointerRef = useRef<number | null>(null);
   const [save, setSave] = useState<SaveState>(() => loadSave());
   const [snapshot, setSnapshot] = useState<GameSnapshot>(emptySnapshot);
   const [paused, setPaused] = useState(false);
@@ -140,24 +141,87 @@ export function App() {
     setCodeOpen(false);
   }
 
+  function isBlockedSurfaceTarget(target: EventTarget | null): boolean {
+    return (
+      target instanceof Element &&
+      Boolean(target.closest('.hud, .quest-ribbon, .planet-counter, .touch-controls, .modal-backdrop, button, input'))
+    );
+  }
+
+  function updateSurfaceMove(clientX: number, clientY: number) {
+    const game = gameRef.current;
+    const host = hostRef.current;
+    if (!game || !host) return;
+
+    const rect = host.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height * 0.56;
+    const dx = clientX - centerX;
+    const dy = clientY - centerY;
+    const distance = Math.hypot(dx, dy);
+    const deadzone = Math.max(22, Math.min(rect.width, rect.height) * 0.045);
+
+    if (distance <= deadzone) {
+      game.setTouchMove(0, 0);
+      return;
+    }
+
+    const radius = Math.max(96, Math.min(rect.width, rect.height) * 0.34);
+    const strength = Math.min(1, (distance - deadzone) / (radius - deadzone));
+    const shapedStrength = Math.pow(strength, 0.88);
+    game.setTouchMove((-dx / distance) * shapedStrength, (-dy / distance) * shapedStrength);
+  }
+
+  function stopSurfaceMove(event?: React.PointerEvent<HTMLElement>) {
+    const pointerId = activeMovePointerRef.current;
+    if (pointerId === null) return;
+    if (event && event.currentTarget.hasPointerCapture(pointerId)) {
+      event.currentTarget.releasePointerCapture(pointerId);
+    }
+    activeMovePointerRef.current = null;
+    gameRef.current?.setTouchMove(0, 0);
+  }
+
   function handleSurfacePointerDown(event: React.PointerEvent<HTMLElement>) {
     gameRef.current?.unlockAudio();
     if (paused || codeOpen) return;
-    if (event.target instanceof Element && event.target.closest('.hud, .quest-ribbon, .planet-counter, .touch-controls, .modal-backdrop, button, input')) {
-      return;
-    }
+    if (isBlockedSurfaceTarget(event.target)) return;
+
     const now = performance.now();
     const previous = lastSurfaceTapRef.current;
     if (previous && now - previous.time < 330 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) < 54) {
       gameRef.current?.triggerJump();
       lastSurfaceTapRef.current = null;
+      stopSurfaceMove(event);
       return;
     }
     lastSurfaceTapRef.current = { time: now, x: event.clientX, y: event.clientY };
+
+    activeMovePointerRef.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    updateSurfaceMove(event.clientX, event.clientY);
+  }
+
+  function handleSurfacePointerMove(event: React.PointerEvent<HTMLElement>) {
+    if (activeMovePointerRef.current !== event.pointerId || paused || codeOpen) return;
+    event.preventDefault();
+    updateSurfaceMove(event.clientX, event.clientY);
+  }
+
+  function handleSurfacePointerRelease(event: React.PointerEvent<HTMLElement>) {
+    if (activeMovePointerRef.current !== event.pointerId) return;
+    stopSurfaceMove(event);
   }
 
   return (
-    <main className="app-shell" onPointerDown={handleSurfacePointerDown}>
+    <main
+      className="app-shell"
+      onPointerDown={handleSurfacePointerDown}
+      onPointerMove={handleSurfacePointerMove}
+      onPointerUp={handleSurfacePointerRelease}
+      onPointerCancel={handleSurfacePointerRelease}
+      onLostPointerCapture={handleSurfacePointerRelease}
+    >
       <div ref={hostRef} className="game-layer" />
 
       <div className="hud hud-top" aria-live="polite">
@@ -231,7 +295,6 @@ export function App() {
       )}
 
       <TouchControls
-        onMove={(x, y) => gameRef.current?.setTouchMove(x, y)}
         onAction={() => gameRef.current?.triggerAction()}
         canInteract={snapshot.nearQuestIndex !== null}
         boostActive={snapshot.boostActive}
@@ -306,75 +369,20 @@ export function App() {
 }
 
 function TouchControls({
-  onMove,
   onAction,
   canInteract,
   boostActive,
   boostReady,
 }: {
-  onMove: (x: number, y: number) => void;
   onAction: () => void;
   canInteract: boolean;
   boostActive: boolean;
   boostReady: boolean;
 }) {
-  const stickRef = useRef<HTMLDivElement | null>(null);
-  const activePointerIdRef = useRef<number | null>(null);
-  const [knob, setKnob] = useState({ x: 0, y: 0 });
   const actionMode = canInteract ? 'interact' : 'boost';
-
-  function updateStick(event: React.PointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    const element = stickRef.current;
-    if (!element) return;
-    const rect = element.getBoundingClientRect();
-    const centerX = rect.left + rect.width / 2;
-    const centerY = rect.top + rect.height / 2;
-    const max = rect.width * 0.42;
-    const dx = event.clientX - centerX;
-    const dy = event.clientY - centerY;
-    const length = Math.hypot(dx, dy);
-    const scale = length > max ? max / length : 1;
-    const x = dx * scale;
-    const y = dy * scale;
-    setKnob({ x, y });
-    onMove(shapeJoystickAxis(x / max), shapeJoystickAxis(-y / max));
-  }
-
-  function releaseStick(event: React.PointerEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (activePointerIdRef.current !== event.pointerId) return;
-    activePointerIdRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-    setKnob({ x: 0, y: 0 });
-    onMove(0, 0);
-  }
 
   return (
     <div className="touch-controls">
-      <div
-        ref={stickRef}
-        className="joystick"
-        role="application"
-        aria-label="Move"
-        onPointerDown={(event) => {
-          activePointerIdRef.current = event.pointerId;
-          event.currentTarget.setPointerCapture(event.pointerId);
-          updateStick(event);
-        }}
-        onPointerMove={(event) => {
-          if (activePointerIdRef.current === event.pointerId) updateStick(event);
-        }}
-        onPointerUp={releaseStick}
-        onPointerCancel={releaseStick}
-        onLostPointerCapture={releaseStick}
-      >
-        <span className="joystick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
-      </div>
       <button
         className={`action-pad ${boostActive ? 'is-boosting' : ''} ${!canInteract && !boostReady ? 'is-cooling' : ''}`}
         type="button"
@@ -389,10 +397,4 @@ function TouchControls({
       </button>
     </div>
   );
-}
-
-function shapeJoystickAxis(value: number): number {
-  const magnitude = Math.abs(value);
-  if (magnitude < 0.04) return 0;
-  return Math.sign(value) * Math.min(0.86, Math.pow(magnitude, 1.22) * 0.86);
 }
