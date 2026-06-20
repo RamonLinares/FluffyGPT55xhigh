@@ -23,6 +23,8 @@ const MOVE_BACKPEDAL_SPEED = 1.35;
 const MOVE_ACCELERATION = 7.4;
 const MOVE_DECELERATION = 5.2;
 const MOVE_TURN_RATE = 3.65;
+const TOUCH_SPEED_SCALE = 0.72;
+const TOUCH_TURN_RATE_SCALE = 0.58;
 const INPUT_DEADZONE = 0.08;
 
 export class PlanetGame {
@@ -290,6 +292,7 @@ export class PlanetGame {
 
   private updateMovement(delta: number): void {
     const input = this.getInputVector();
+    const touchActive = this.touchMove.lengthSq() > 0.0001;
     this.ensureTangent(this.lastMove, this.playerNormal, FORWARD);
     this.ensureTangent(this.moveDirection, this.playerNormal, this.lastMove);
     const boostActive = this.boostTimer > 0;
@@ -305,7 +308,10 @@ export class PlanetGame {
       desiredMove = right.multiplyScalar(input.x).add(forward.multiplyScalar(input.y));
       if (desiredMove.lengthSq() > 0.0001) {
         desiredMove.normalize();
-        targetSpeed = (this.playerLookBack ? MOVE_BACKPEDAL_SPEED : MOVE_FORWARD_SPEED) * Math.min(1, input.length());
+        targetSpeed =
+          (this.playerLookBack ? MOVE_BACKPEDAL_SPEED : MOVE_FORWARD_SPEED) *
+          Math.min(1, input.length()) *
+          (touchActive ? TOUCH_SPEED_SCALE : 1);
       }
     } else if (boostActive) {
       desiredMove = this.lastMove.clone();
@@ -320,7 +326,12 @@ export class PlanetGame {
     }
 
     if (desiredMove) {
-      this.rotateTangentTowards(this.moveDirection, desiredMove, this.playerNormal, MOVE_TURN_RATE * delta);
+      this.rotateTangentTowards(
+        this.moveDirection,
+        desiredMove,
+        this.playerNormal,
+        MOVE_TURN_RATE * (touchActive ? TOUCH_TURN_RATE_SCALE : 1) * delta,
+      );
       if (!this.playerLookBack) {
         this.lastMove.copy(this.moveDirection);
       }

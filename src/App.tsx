@@ -319,16 +319,19 @@ function TouchControls({
   boostReady: boolean;
 }) {
   const stickRef = useRef<HTMLDivElement | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
   const actionMode = canInteract ? 'interact' : 'boost';
 
   function updateStick(event: React.PointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
     const element = stickRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
-    const max = rect.width * 0.34;
+    const max = rect.width * 0.42;
     const dx = event.clientX - centerX;
     const dy = event.clientY - centerY;
     const length = Math.hypot(dx, dy);
@@ -336,11 +339,17 @@ function TouchControls({
     const x = dx * scale;
     const y = dy * scale;
     setKnob({ x, y });
-    onMove(x / max, -y / max);
+    onMove(shapeJoystickAxis(x / max), shapeJoystickAxis(-y / max));
   }
 
   function releaseStick(event: React.PointerEvent<HTMLDivElement>) {
-    event.currentTarget.releasePointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+    if (activePointerIdRef.current !== event.pointerId) return;
+    activePointerIdRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
     setKnob({ x: 0, y: 0 });
     onMove(0, 0);
   }
@@ -353,14 +362,16 @@ function TouchControls({
         role="application"
         aria-label="Move"
         onPointerDown={(event) => {
+          activePointerIdRef.current = event.pointerId;
           event.currentTarget.setPointerCapture(event.pointerId);
           updateStick(event);
         }}
         onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) updateStick(event);
+          if (activePointerIdRef.current === event.pointerId) updateStick(event);
         }}
         onPointerUp={releaseStick}
         onPointerCancel={releaseStick}
+        onLostPointerCapture={releaseStick}
       >
         <span className="joystick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} />
       </div>
@@ -368,10 +379,20 @@ function TouchControls({
         className={`action-pad ${boostActive ? 'is-boosting' : ''} ${!canInteract && !boostReady ? 'is-cooling' : ''}`}
         type="button"
         aria-label={canInteract ? 'Interact' : 'Boost'}
-        onPointerDown={onAction}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onAction();
+        }}
       >
         <i className={`fa-solid ${actionMode === 'interact' ? 'fa-wand-sparkles' : 'fa-bolt'}`} aria-hidden="true" />
       </button>
     </div>
   );
+}
+
+function shapeJoystickAxis(value: number): number {
+  const magnitude = Math.abs(value);
+  if (magnitude < 0.04) return 0;
+  return Math.sign(value) * Math.min(0.86, Math.pow(magnitude, 1.22) * 0.86);
 }
