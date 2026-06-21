@@ -21,6 +21,17 @@ const BOOST_SPEED_BONUS = 1.45;
 const MOVE_SPEED = 4.4;
 const CAMERA_YAW_SPEED = 0.006;
 
+type BiomeMaterials = {
+  stoneMaterial: THREE.Material;
+  stoneShadeMaterial: THREE.Material;
+  pathMaterial: THREE.Material;
+  woodMaterial: THREE.Material;
+  grassMaterial: THREE.Material;
+  grassLightMaterial: THREE.Material;
+  waterMaterial: THREE.Material;
+  crystalMaterial: THREE.Material;
+};
+
 export class PlanetGame {
   private readonly container: HTMLElement;
   private readonly callbacks: GameCallbacks;
@@ -143,6 +154,8 @@ export class PlanetGame {
 
     this.container.style.setProperty('--sky-top', this.config.palette.skyTop);
     this.container.style.setProperty('--sky-bottom', this.config.palette.skyBottom);
+    this.container.style.setProperty('--sky-accent', this.config.palette.portal);
+    this.container.style.setProperty('--world-accent', this.config.palette.accent);
     this.container.style.setProperty('--portal', this.config.palette.portal);
 
     this.createPlanetSurface(this.config);
@@ -663,8 +676,10 @@ export class PlanetGame {
     const material = new THREE.MeshStandardMaterial({
       map: this.createTerrainTexture(config),
       color: config.palette.ground,
-      roughness: 0.92,
-      metalness: 0,
+      roughness: config.archetype === 'mechanical' ? 0.48 : config.archetype === 'crystal' ? 0.62 : 0.92,
+      metalness: config.archetype === 'mechanical' ? 0.18 : 0,
+      emissive: config.archetype === 'crystal' || config.archetype === 'mechanical' ? config.palette.crystal : '#000000',
+      emissiveIntensity: config.archetype === 'crystal' ? 0.08 : config.archetype === 'mechanical' ? 0.035 : 0,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = true;
@@ -681,9 +696,27 @@ export class PlanetGame {
     if (!context) return new THREE.CanvasTexture(canvas);
 
     const gradient = context.createLinearGradient(0, 0, 512, 256);
-    gradient.addColorStop(0, '#b8ed86');
-    gradient.addColorStop(0.38, config.palette.ground);
-    gradient.addColorStop(1, config.palette.foliage);
+    if (config.archetype === 'mechanical') {
+      gradient.addColorStop(0, '#cbd8dd');
+      gradient.addColorStop(0.44, config.palette.ground);
+      gradient.addColorStop(1, '#6d7b88');
+    } else if (config.archetype === 'ocean') {
+      gradient.addColorStop(0, '#73f0dd');
+      gradient.addColorStop(0.48, config.palette.ground);
+      gradient.addColorStop(1, '#4ab4d6');
+    } else if (config.archetype === 'rock') {
+      gradient.addColorStop(0, '#e4c38e');
+      gradient.addColorStop(0.46, config.palette.ground);
+      gradient.addColorStop(1, '#8d7766');
+    } else if (config.archetype === 'crystal') {
+      gradient.addColorStop(0, '#e7fff8');
+      gradient.addColorStop(0.5, config.palette.ground);
+      gradient.addColorStop(1, '#cab8ff');
+    } else {
+      gradient.addColorStop(0, '#b8ed86');
+      gradient.addColorStop(0.38, config.palette.ground);
+      gradient.addColorStop(1, config.palette.foliage);
+    }
     context.fillStyle = gradient;
     context.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -718,6 +751,78 @@ export class PlanetGame {
       context.beginPath();
       context.ellipse(x, y, radius * (0.8 + rng()), radius * 0.45, rng() * Math.PI, 0, Math.PI * 2);
       context.fill();
+    }
+
+    if (config.archetype === 'mechanical') {
+      context.globalAlpha = 0.2;
+      context.strokeStyle = '#ffffff';
+      context.lineWidth = 1.4;
+      for (let x = 24; x < canvas.width; x += 54) {
+        context.beginPath();
+        context.moveTo(x, 0);
+        context.lineTo(x + 18 * Math.sin(x), canvas.height);
+        context.stroke();
+      }
+      context.globalAlpha = 0.16;
+      context.strokeStyle = config.palette.shadow;
+      for (let y = 18; y < canvas.height; y += 42) {
+        context.beginPath();
+        context.moveTo(0, y);
+        context.lineTo(canvas.width, y + Math.sin(y) * 9);
+        context.stroke();
+      }
+      for (let index = 0; index < 52; index += 1) {
+        const x = rng() * canvas.width;
+        const y = rng() * canvas.height;
+        context.globalAlpha = 0.16 + rng() * 0.14;
+        context.strokeStyle = rng() > 0.5 ? config.palette.accent : config.palette.crystal;
+        context.strokeRect(x, y, 12 + rng() * 28, 6 + rng() * 15);
+      }
+    } else if (config.archetype === 'ocean') {
+      for (let index = 0; index < 26; index += 1) {
+        const x = rng() * canvas.width;
+        const y = rng() * canvas.height;
+        context.globalAlpha = 0.16 + rng() * 0.14;
+        context.strokeStyle = rng() > 0.5 ? '#faffff' : config.palette.groundAlt;
+        context.lineWidth = 2 + rng() * 5;
+        context.beginPath();
+        context.ellipse(x, y, 24 + rng() * 52, 6 + rng() * 18, rng() * Math.PI, 0, Math.PI * 2);
+        context.stroke();
+      }
+    } else if (config.archetype === 'rock') {
+      for (let index = 0; index < 64; index += 1) {
+        const x = rng() * canvas.width;
+        const y = rng() * canvas.height;
+        context.globalAlpha = 0.16 + rng() * 0.16;
+        context.strokeStyle = rng() > 0.55 ? config.palette.shadow : config.palette.groundAlt;
+        context.lineWidth = 1 + rng() * 2.2;
+        context.beginPath();
+        context.moveTo(x, y);
+        context.lineTo(x + (rng() - 0.5) * 42, y + (rng() - 0.5) * 26);
+        context.lineTo(x + (rng() - 0.5) * 58, y + (rng() - 0.5) * 50);
+        context.stroke();
+      }
+    } else if (config.archetype === 'forest') {
+      for (let index = 0; index < 90; index += 1) {
+        const x = rng() * canvas.width;
+        const y = rng() * canvas.height;
+        context.globalAlpha = 0.08 + rng() * 0.1;
+        context.fillStyle = rng() > 0.42 ? config.palette.foliage : '#143f35';
+        context.beginPath();
+        context.arc(x, y, 8 + rng() * 22, 0, Math.PI * 2);
+        context.fill();
+      }
+    } else if (config.archetype === 'ringed' || config.archetype === 'crystal') {
+      for (let index = 0; index < 42; index += 1) {
+        const x = rng() * canvas.width;
+        const y = rng() * canvas.height;
+        context.globalAlpha = 0.12 + rng() * 0.14;
+        context.strokeStyle = rng() > 0.46 ? config.palette.crystal : config.palette.portal;
+        context.lineWidth = 1 + rng() * 2;
+        context.beginPath();
+        context.ellipse(x, y, 12 + rng() * 34, 3 + rng() * 8, rng() * Math.PI, 0, Math.PI * 2);
+        context.stroke();
+      }
     }
 
     for (let index = 0; index < 150; index += 1) {
@@ -800,6 +905,9 @@ export class PlanetGame {
       ...config.quests.map((quest) => new THREE.Vector3(...quest.normal).normalize()),
     ];
 
+    this.createCelestialBackdrop(config, rng);
+
+    const waterFeatureCount = config.archetype === 'ocean' ? 9 : config.archetype === 'forest' ? 6 : 5;
     this.createWaterFeatures(
       config,
       rng,
@@ -810,9 +918,12 @@ export class PlanetGame {
       woodMaterial,
       grassMaterial,
       grassLightMaterial,
+      waterFeatureCount,
     );
 
-    for (let index = 0; index < 96; index += 1) {
+    const decorationCount =
+      config.archetype === 'forest' ? 132 : config.archetype === 'mechanical' ? 84 : config.archetype === 'rock' ? 112 : 102;
+    for (let index = 0; index < decorationCount; index += 1) {
       const normal = randomNormal(rng);
       if (!this.canPlaceDecoration(normal, protectedNormals, 0.14)) continue;
       const kind = rng();
@@ -826,6 +937,34 @@ export class PlanetGame {
               : this.createCrystalCluster(rng, crystalGeometry, crystalMaterial);
       this.placeOnPlanet(group, normal, config.radius + terrainHeight(normal, config.seed) + 0.04);
       group.userData.floaty = rng() * 0.05;
+      this.planetRoot.add(group);
+    }
+
+    const biomeMaterials = {
+      stoneMaterial,
+      stoneShadeMaterial,
+      pathMaterial,
+      woodMaterial,
+      grassMaterial,
+      grassLightMaterial,
+      waterMaterial,
+      crystalMaterial,
+    };
+
+    const biomeFeatureCount =
+      config.archetype === 'mechanical' || config.archetype === 'civilized'
+        ? 18
+        : config.archetype === 'forest'
+          ? 26
+          : config.archetype === 'ocean'
+            ? 22
+            : 16;
+    for (let index = 0; index < biomeFeatureCount; index += 1) {
+      const normal = randomNormal(rng);
+      if (!this.canPlaceDecoration(normal, protectedNormals, 0.22)) continue;
+      const group = this.createBiomeFeature(config, rng, biomeMaterials);
+      this.placeOnPlanet(group, normal, config.radius + terrainHeight(normal, config.seed) + 0.05);
+      group.userData.floaty = (rng() - 0.5) * 0.07;
       this.planetRoot.add(group);
     }
 
@@ -852,6 +991,21 @@ export class PlanetGame {
         this.placeOnPlanet(group, normal, config.radius + terrainHeight(normal, config.seed) + 0.05);
         this.planetRoot.add(group);
       }
+    });
+
+    anchors.forEach((anchor, anchorIndex) => {
+      const normal = this.jitterNormal(anchor, rng, 0.22 + (anchorIndex % 3) * 0.035);
+      const feature = this.createArchetypeLandmarkFeature(config, rng, biomeMaterials, anchorIndex);
+      const facing = randomNormal(rng).projectOnPlane(normal);
+      this.placeFacingOnPlanet(
+        feature,
+        normal,
+        config.radius + terrainHeight(normal, config.seed) + 0.055,
+        facing.lengthSq() > 0.001 ? facing : FORWARD,
+      );
+      feature.scale.multiplyScalar(anchorIndex === 0 ? 0.86 : 0.96);
+      feature.userData.floaty = (rng() - 0.5) * 0.04;
+      this.planetRoot.add(feature);
     });
 
     for (let index = 0; index < 5; index += 1) {
@@ -886,6 +1040,957 @@ export class PlanetGame {
     }
   }
 
+  private createCelestialBackdrop(config: PlanetConfig, rng: () => number): void {
+    const atmosphere = new THREE.Mesh(
+      new THREE.SphereGeometry(config.radius + 0.32, 64, 32),
+      new THREE.MeshBasicMaterial({
+        color: config.palette.skyBottom,
+        transparent: true,
+        opacity: config.archetype === 'mechanical' ? 0.1 : 0.14,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    atmosphere.name = 'softAtmosphereShell';
+    this.planetRoot.add(atmosphere);
+
+    const positions = new Float32Array(180 * 3);
+    for (let index = 0; index < 180; index += 1) {
+      const normal = randomNormal(rng);
+      const radius = 26 + rng() * 20;
+      positions[index * 3] = normal.x * radius;
+      positions[index * 3 + 1] = normal.y * radius;
+      positions[index * 3 + 2] = normal.z * radius;
+    }
+    const starGeometry = new THREE.BufferGeometry();
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const stars = new THREE.Points(
+      starGeometry,
+      new THREE.PointsMaterial({
+        color: '#ffffff',
+        size: 0.09,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+    );
+    stars.name = 'parallaxStarDust';
+    this.planetRoot.add(stars);
+
+    const primary = this.createCelestialSprite(config.stellar.primary, 2.7, 0.72);
+    primary.position.set(-18, 17, -25);
+    primary.name = 'primaryStar';
+    this.planetRoot.add(primary);
+
+    if (config.stellar.secondary) {
+      const secondary = this.createCelestialSprite(config.stellar.secondary, 1.65, 0.62);
+      secondary.position.set(-13.8, 13.6, -27.5);
+      secondary.name = 'secondaryStar';
+      this.planetRoot.add(secondary);
+    }
+
+    const moonGeometry = new THREE.SphereGeometry(1, 28, 16);
+    for (let index = 0; index < config.stellar.moonCount; index += 1) {
+      const moon = new THREE.Group();
+      moon.name = 'tinyMoon';
+      const moonMaterial = new THREE.MeshStandardMaterial({
+        map: this.createMoonTexture(config, rng),
+        color: index % 2 === 0 ? '#fff3df' : '#dfeaff',
+        roughness: 0.9,
+        metalness: 0,
+      });
+      const body = new THREE.Mesh(moonGeometry, moonMaterial);
+      body.castShadow = false;
+      body.receiveShadow = false;
+      moon.add(body);
+      const angle = rng() * Math.PI * 2;
+      const height = 9 + rng() * 13;
+      const radius = 19 + rng() * 13;
+      moon.position.set(Math.cos(angle) * radius, height, Math.sin(angle) * radius - 14);
+      moon.scale.setScalar(0.55 + rng() * 0.62);
+      moon.userData.floaty = (rng() - 0.5) * 0.06;
+      this.planetRoot.add(moon);
+    }
+
+    if (config.stellar.hasRings) {
+      const ringMaterial = new THREE.MeshBasicMaterial({
+        color: config.palette.accent,
+        transparent: true,
+        opacity: 0.24,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      for (let index = 0; index < 4; index += 1) {
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(config.radius + 0.75 + index * 0.38, config.radius + 0.92 + index * 0.4, 160),
+          ringMaterial.clone(),
+        );
+        ring.name = 'planetaryRingBand';
+        ring.rotation.set(1.12, 0.24, -0.42 + index * 0.018);
+        ring.userData.floaty = index % 2 === 0 ? 0.018 : -0.014;
+        this.planetRoot.add(ring);
+      }
+
+      const chunkMaterial = new THREE.MeshStandardMaterial({
+        color: config.palette.groundAlt,
+        roughness: 0.86,
+        metalness: 0,
+      });
+      for (let index = 0; index < 42; index += 1) {
+        const angle = rng() * Math.PI * 2;
+        const radius = config.radius + 0.9 + rng() * 1.7;
+        const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.035 + rng() * 0.05, 0), chunkMaterial);
+        chunk.position.set(Math.cos(angle) * radius, Math.sin(angle * 1.7) * 0.08, Math.sin(angle) * radius);
+        chunk.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
+        chunk.scale.set(1.8, 0.5 + rng(), 1);
+        chunk.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(1.12, 0.24, -0.42)));
+        this.planetRoot.add(chunk);
+      }
+    }
+  }
+
+  private createCelestialSprite(color: string, size: number, opacity: number): THREE.Sprite {
+    const canvas = document.createElement('canvas');
+    canvas.width = 192;
+    canvas.height = 192;
+    const context = canvas.getContext('2d');
+    if (context) {
+      const glow = context.createRadialGradient(96, 96, 2, 96, 96, 92);
+      glow.addColorStop(0, 'rgba(255,255,255,0.98)');
+      glow.addColorStop(0.18, color);
+      glow.addColorStop(0.45, `${color}80`);
+      glow.addColorStop(1, 'rgba(255,255,255,0)');
+      context.fillStyle = glow;
+      context.fillRect(0, 0, 192, 192);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        depthTest: true,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    sprite.scale.set(size, size, size);
+    return sprite;
+  }
+
+  private createMoonTexture(config: PlanetConfig, rng: () => number): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 64;
+    const context = canvas.getContext('2d');
+    if (context) {
+      context.fillStyle = config.archetype === 'mechanical' ? '#c5d3d8' : '#fff0d8';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      for (let index = 0; index < 34; index += 1) {
+        context.globalAlpha = 0.08 + rng() * 0.16;
+        context.fillStyle = rng() > 0.5 ? config.palette.shadow : config.palette.groundAlt;
+        context.beginPath();
+        context.ellipse(rng() * canvas.width, rng() * canvas.height, 2 + rng() * 9, 1 + rng() * 4, rng() * Math.PI, 0, Math.PI * 2);
+        context.fill();
+      }
+      context.globalAlpha = 1;
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    return texture;
+  }
+
+  private createBiomeFeature(
+    config: PlanetConfig,
+    rng: () => number,
+    materials: BiomeMaterials,
+  ): THREE.Group {
+    if (config.archetype === 'mechanical') return this.createMechanicalFeature(config, rng, materials);
+    if (config.archetype === 'civilized') return this.createCivilizedFeature(config, rng, materials);
+    if (config.archetype === 'forest') return this.createForestFeature(config, rng, materials);
+    if (config.archetype === 'ocean') return this.createOceanFeature(config, rng, materials);
+    if (config.archetype === 'rock') return this.createRockFeature(rng, materials);
+    if (config.archetype === 'crystal') return this.createCrystalFeature(config, rng, materials);
+    if (config.archetype === 'ringed') return this.createRingedFeature(config, rng, materials);
+    return this.createGardenFeature(config, rng, materials);
+  }
+
+  private createArchetypeLandmarkFeature(
+    config: PlanetConfig,
+    rng: () => number,
+    materials: BiomeMaterials,
+    anchorIndex: number,
+  ): THREE.Group {
+    let group: THREE.Group;
+    if (config.archetype === 'mechanical') {
+      const variant = anchorIndex % 3;
+      if (variant === 0) {
+        group = this.createMechanicalRoadFeature(config, rng, materials);
+      } else if (variant === 1) {
+        group = this.createMechanicalBuildingFeature(config, rng, materials);
+      } else {
+        group = this.createMechanicalRobotFeature(config, rng, materials);
+        group.scale.multiplyScalar(1.28);
+      }
+    } else if (config.archetype === 'ringed') {
+      group = anchorIndex % 2 === 0 ? this.createRingedCaveFeature(config, rng, materials) : this.createRingedArchFeature(config, rng, materials);
+    } else if (config.archetype === 'civilized') {
+      group = anchorIndex % 2 === 0 ? this.createCivilizedVillageFeature(config, rng, materials) : this.createCivilizedPlazaFeature(config, rng, materials);
+    } else if (config.archetype === 'forest') {
+      group = anchorIndex % 2 === 0 ? this.createForestRootArchFeature(config, rng, materials) : this.createForestStumpHomeFeature(config, rng, materials);
+    } else if (config.archetype === 'ocean') {
+      group = anchorIndex % 2 === 0 ? this.createOceanPierFeature(config, rng, materials) : this.createOceanBubbleVentFeature(config, rng, materials);
+    } else if (config.archetype === 'rock') {
+      group = anchorIndex % 2 === 0 ? this.createRockCaveFeature(rng, materials) : this.createRockFossilFeature(rng, materials);
+    } else if (config.archetype === 'crystal') {
+      group = anchorIndex % 2 === 0 ? this.createCrystalArchFeature(config, rng, materials) : this.createCrystalMirrorPoolFeature(config, rng, materials);
+    } else {
+      group = anchorIndex % 2 === 0 ? this.createGardenPergolaFeature(config, rng, materials) : this.createGardenPicnicFeature(config, rng, materials);
+    }
+    group.name = `${config.archetype}Landmark`;
+    return group;
+  }
+
+  private createGardenFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.34) return this.createGardenPergolaFeature(config, rng, materials);
+    if (roll < 0.67) return this.createGardenPicnicFeature(config, rng, materials);
+    return this.createForestFeature(config, rng, materials);
+  }
+
+  private createGardenPergolaFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const flower = new THREE.MeshStandardMaterial({ color: config.palette.flower, roughness: 0.54, emissive: config.palette.flower, emissiveIntensity: 0.06 });
+    [-1, 1].forEach((side) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.48, 6), materials.woodMaterial);
+      post.position.set(side * 0.22, 0.24, -0.12);
+      const postBack = post.clone();
+      postBack.position.z = 0.16;
+      group.add(post, postBack);
+    });
+    for (let index = 0; index < 3; index += 1) {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.035, 0.045), materials.woodMaterial);
+      beam.position.set(0, 0.48, -0.18 + index * 0.17);
+      beam.castShadow = true;
+      group.add(beam);
+    }
+    for (let index = 0; index < 6; index += 1) {
+      const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.035 + rng() * 0.014, 8, 6), flower);
+      bloom.position.set((rng() - 0.5) * 0.5, 0.52 + rng() * 0.08, (rng() - 0.5) * 0.32);
+      group.add(bloom);
+    }
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createGardenPicnicFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const blanketMaterial = new THREE.MeshStandardMaterial({ color: config.palette.flower, roughness: 0.8, metalness: 0 });
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.018, 0.36), blanketMaterial);
+    blanket.position.y = 0.018;
+    blanket.rotation.y = (rng() - 0.5) * 0.7;
+    group.add(blanket);
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.12), materials.woodMaterial);
+    basket.position.set(-0.12, 0.08, 0.02);
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.008, 6, 18, Math.PI), materials.woodMaterial);
+    handle.position.set(-0.12, 0.15, 0.02);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 6), new THREE.MeshBasicMaterial({ color: config.palette.accent }));
+    lamp.position.set(0.14, 0.08, -0.08);
+    group.add(basket, handle, lamp);
+    group.traverse((child) => {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+    return group;
+  }
+
+  private createForestFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.28) return this.createForestRootArchFeature(config, rng, materials);
+    if (roll < 0.54) return this.createForestStumpHomeFeature(config, rng, materials);
+    if (roll < 0.78) return this.createForestMushroomClusterFeature(config, rng, materials);
+    return this.createForestCanopyTreeFeature(config, rng, materials);
+  }
+
+  private createForestCanopyTreeFeature(
+    config: PlanetConfig,
+    rng: () => number,
+    materials: BiomeMaterials,
+  ): THREE.Group {
+    const group = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.64 + rng() * 0.34, 7), materials.woodMaterial);
+    trunk.position.y = 0.28;
+    trunk.rotation.z = (rng() - 0.5) * 0.16;
+    trunk.castShadow = true;
+    group.add(trunk);
+
+    const canopyMaterial = new THREE.MeshStandardMaterial({
+      color: rng() > 0.35 ? config.palette.foliage : '#b9ef72',
+      roughness: 0.9,
+      emissive: config.palette.foliage,
+      emissiveIntensity: 0.025,
+    });
+    const puffs = 3 + Math.floor(rng() * 4);
+    for (let index = 0; index < puffs; index += 1) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.16 + rng() * 0.08, 12, 8), canopyMaterial);
+      puff.position.set((rng() - 0.5) * 0.34, 0.58 + rng() * 0.22, (rng() - 0.5) * 0.34);
+      puff.scale.set(1.1 + rng() * 0.4, 0.76 + rng() * 0.26, 1 + rng() * 0.38);
+      puff.castShadow = true;
+      group.add(puff);
+    }
+
+    const glowMaterial = new THREE.MeshBasicMaterial({ color: config.palette.accent, transparent: true, opacity: 0.74 });
+    for (let index = 0; index < 2; index += 1) {
+      const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), glowMaterial);
+      lantern.position.set((rng() - 0.5) * 0.36, 0.36 + rng() * 0.28, (rng() - 0.5) * 0.36);
+      group.add(lantern);
+    }
+    return group;
+  }
+
+  private createForestRootArchFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const rootMaterial = new THREE.MeshStandardMaterial({ color: '#8b684f', roughness: 0.88 });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.035, 8, 32, Math.PI), rootMaterial);
+    arch.name = 'livingRootArch';
+    arch.position.y = 0.27;
+    arch.scale.set(1.1, 1.15, 0.72);
+    group.add(arch);
+    [-1, 1].forEach((side) => {
+      const root = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.045, 0.36, 6), rootMaterial);
+      root.position.set(side * 0.29, 0.12, 0);
+      root.rotation.z = side * -0.16;
+      group.add(root);
+    });
+    for (let index = 0; index < 5; index += 1) {
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), index % 2 ? materials.grassLightMaterial : materials.grassMaterial);
+      leaf.position.set((rng() - 0.5) * 0.58, 0.38 + rng() * 0.14, (rng() - 0.5) * 0.16);
+      leaf.scale.set(1.45, 0.62, 0.9);
+      group.add(leaf);
+    }
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createForestStumpHomeFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.19, 0.34, 10), materials.woodMaterial);
+    trunk.position.y = 0.17;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.2, 8), materials.grassMaterial);
+    roof.position.y = 0.43;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.11, 0.012), new THREE.MeshBasicMaterial({ color: '#5d3d32' }));
+    door.position.set(0, 0.15, 0.145);
+    const window = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), new THREE.MeshBasicMaterial({ color: config.palette.accent }));
+    window.position.set(0.08, 0.22, 0.13);
+    group.add(trunk, roof, door, window);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createForestMushroomClusterFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const capMaterial = new THREE.MeshStandardMaterial({ color: config.palette.flower, roughness: 0.66, emissive: config.palette.flower, emissiveIntensity: 0.05 });
+    const glowMaterial = new THREE.MeshBasicMaterial({ color: config.palette.accent, transparent: true, opacity: 0.8 });
+    const count = 3 + Math.floor(rng() * 4);
+    for (let index = 0; index < count; index += 1) {
+      const mushroom = new THREE.Group();
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.16 + rng() * 0.12, 6), materials.stoneMaterial);
+      stem.position.y = 0.08;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.07 + rng() * 0.035, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), capMaterial);
+      cap.position.y = 0.16 + rng() * 0.1;
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 4), glowMaterial);
+      dot.position.set(0.02, cap.position.y + 0.025, 0.045);
+      mushroom.add(stem, cap, dot);
+      mushroom.position.set((rng() - 0.5) * 0.42, 0, (rng() - 0.5) * 0.42);
+      mushroom.rotation.y = rng() * Math.PI;
+      group.add(mushroom);
+    }
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createOceanFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.28) return this.createOceanPierFeature(config, rng, materials);
+    if (roll < 0.56) return this.createOceanBubbleVentFeature(config, rng, materials);
+    if (roll < 0.78) return this.createOceanBuoyFeature(config, rng, materials);
+    return this.createOceanCoralFeature(config, rng, materials);
+  }
+
+  private createOceanCoralFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const shellMaterial = new THREE.MeshStandardMaterial({
+      color: rng() > 0.5 ? '#fff3cd' : config.palette.flower,
+      roughness: 0.56,
+      metalness: 0,
+      emissive: config.palette.portal,
+      emissiveIntensity: 0.04,
+    });
+    const coralCount = 4 + Math.floor(rng() * 5);
+    for (let index = 0; index < coralCount; index += 1) {
+      const coral = new THREE.Mesh(
+        index % 2 === 0 ? new THREE.ConeGeometry(0.035, 0.28 + rng() * 0.24, 5) : new THREE.OctahedronGeometry(0.09 + rng() * 0.04, 0),
+        index % 3 === 0 ? materials.crystalMaterial : index % 2 === 0 ? materials.grassLightMaterial : shellMaterial,
+      );
+      coral.position.set((rng() - 0.5) * 0.48, 0.12 + rng() * 0.12, (rng() - 0.5) * 0.48);
+      coral.rotation.set((rng() - 0.5) * 0.32, rng() * Math.PI, (rng() - 0.5) * 0.32);
+      coral.scale.set(0.75 + rng() * 0.5, 0.9 + rng() * 0.6, 0.75 + rng() * 0.5);
+      coral.castShadow = true;
+      group.add(coral);
+    }
+    const bubbleMaterial = new THREE.MeshBasicMaterial({ color: '#ecffff', transparent: true, opacity: 0.48, depthWrite: false });
+    for (let index = 0; index < 3; index += 1) {
+      const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.04 + rng() * 0.025, 8, 6), bubbleMaterial);
+      bubble.position.set((rng() - 0.5) * 0.34, 0.22 + rng() * 0.38, (rng() - 0.5) * 0.34);
+      group.add(bubble);
+    }
+    return group;
+  }
+
+  private createOceanPierFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    for (let plank = 0; plank < 5; plank += 1) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.035, 0.07), materials.woodMaterial);
+      mesh.position.set(0, 0.045, (plank - 2) * 0.082);
+      mesh.rotation.z = (rng() - 0.5) * 0.04;
+      group.add(mesh);
+    }
+    [-1, 1].forEach((side) => {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.24, 6), materials.woodMaterial);
+      post.position.set(side * 0.26, 0.12, -0.18);
+      const post2 = post.clone();
+      post2.position.z = 0.18;
+      group.add(post, post2);
+    });
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 6), new THREE.MeshStandardMaterial({ color: '#fff1cf', roughness: 0.5 }));
+    shell.position.set(0.12, 0.095, 0.04);
+    shell.scale.set(1.35, 0.58, 1);
+    group.add(shell);
+    group.traverse((child) => {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+    return group;
+  }
+
+  private createOceanBubbleVentFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.22, 8), materials.stoneShadeMaterial);
+    vent.position.y = 0.1;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.014, 6, 24), materials.crystalMaterial);
+    rim.position.y = 0.23;
+    rim.rotation.x = Math.PI / 2;
+    group.add(vent, rim);
+    const bubbleMaterial = new THREE.MeshBasicMaterial({ color: '#ecffff', transparent: true, opacity: 0.56, depthWrite: false });
+    for (let index = 0; index < 5; index += 1) {
+      const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.035 + rng() * 0.025, 8, 6), bubbleMaterial);
+      bubble.position.set((rng() - 0.5) * 0.22, 0.28 + index * 0.08, (rng() - 0.5) * 0.22);
+      group.add(bubble);
+    }
+    return group;
+  }
+
+  private createOceanBuoyFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const bodyMaterial = new THREE.MeshStandardMaterial({ color: config.palette.flower, roughness: 0.45, emissive: config.palette.flower, emissiveIntensity: 0.04 });
+    const buoy = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.22, 10), bodyMaterial);
+    buoy.position.y = 0.14;
+    const top = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.12, 10), materials.crystalMaterial);
+    top.position.y = 0.31;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.012, 6, 28), materials.woodMaterial);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.13;
+    group.add(buoy, top, ring);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createMechanicalFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.3) return this.createMechanicalRobotFeature(config, rng, materials);
+    if (roll < 0.58) return this.createMechanicalRoadFeature(config, rng, materials);
+    if (roll < 0.82) return this.createMechanicalBuildingFeature(config, rng, materials);
+    return this.createMechanicalSignalFeature(config, rng, materials);
+  }
+
+  private createMechanicalSignalFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const metal = new THREE.MeshStandardMaterial({
+      color: rng() > 0.5 ? config.palette.groundAlt : '#d7e2e4',
+      roughness: 0.44,
+      metalness: 0.34,
+      emissive: config.palette.crystal,
+      emissiveIntensity: 0.035,
+    });
+    const light = new THREE.MeshBasicMaterial({ color: rng() > 0.5 ? config.palette.accent : config.palette.crystal });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.12, 8), metal);
+    base.position.y = 0.06;
+    base.castShadow = true;
+    group.add(base);
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 0.58 + rng() * 0.34, 8), metal);
+    tower.position.y = 0.38;
+    tower.castShadow = true;
+    group.add(tower);
+    const dish = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.014, 6, 24), materials.pathMaterial);
+    dish.position.y = 0.74;
+    dish.rotation.x = Math.PI / 2.6;
+    group.add(dish);
+    for (let index = 0; index < 4; index += 1) {
+      const tick = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.12), light);
+      const angle = (index / 4) * Math.PI * 2;
+      tick.position.set(Math.cos(angle) * 0.18, 0.15 + index * 0.08, Math.sin(angle) * 0.18);
+      tick.rotation.y = angle;
+      group.add(tick);
+    }
+    if (rng() > 0.35) {
+      const gear = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.025, 6, 16), materials.stoneShadeMaterial);
+      gear.position.y = 0.13;
+      gear.rotation.x = Math.PI / 2;
+      gear.scale.set(1, 0.76, 1);
+      group.add(gear);
+    }
+    return group;
+  }
+
+  private createMechanicalRobotFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const metal = new THREE.MeshStandardMaterial({ color: '#d7e2e4', roughness: 0.38, metalness: 0.42 });
+    const dark = new THREE.MeshStandardMaterial({ color: config.palette.groundAlt, roughness: 0.5, metalness: 0.36 });
+    const signal = new THREE.MeshBasicMaterial({ color: config.palette.accent });
+    const tread = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.18), dark);
+    tread.position.y = 0.04;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.16), metal);
+    body.position.y = 0.2;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 8), metal);
+    head.position.y = 0.38;
+    head.scale.set(1.1, 0.72, 0.82);
+    [-1, 1].forEach((side) => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 5), signal);
+      eye.position.set(side * 0.04, 0.39, 0.08);
+      group.add(eye);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.22, 6), dark);
+      arm.position.set(side * 0.16, 0.22, 0);
+      arm.rotation.z = side * 0.7;
+      group.add(arm);
+    });
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.16, 5), dark);
+    antenna.position.y = 0.51;
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 5), signal);
+    bulb.position.y = 0.6;
+    group.add(tread, body, head, antenna, bulb);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createMechanicalRoadFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const roadMaterial = new THREE.MeshStandardMaterial({ color: '#6d7b86', roughness: 0.48, metalness: 0.2 });
+    const stripeMaterial = new THREE.MeshBasicMaterial({ color: config.palette.accent });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.018, 0.32), roadMaterial);
+    plate.position.y = 0.018;
+    group.add(plate);
+    for (let index = 0; index < 3; index += 1) {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.012, 0.018), stripeMaterial);
+      stripe.position.set((index - 1) * 0.2, 0.033, 0);
+      group.add(stripe);
+    }
+    [-1, 1].forEach((side) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.035, 0.025), materials.pathMaterial);
+      rail.position.set(0, 0.06, side * 0.18);
+      group.add(rail);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 5), stripeMaterial);
+      lamp.position.set(side * 0.28, 0.12, side * 0.18);
+      group.add(lamp);
+    });
+    const roverBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.12), materials.pathMaterial);
+    roverBody.position.set(-0.2, 0.11, 0.055);
+    const roverHead = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 7), roadMaterial);
+    roverHead.position.set(-0.2, 0.2, 0.065);
+    roverHead.scale.set(1.05, 0.72, 0.92);
+    const roverEye = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.018, 0.01), stripeMaterial);
+    roverEye.position.set(-0.2, 0.205, 0.115);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.006, 0.1, 5), materials.pathMaterial);
+    antenna.position.set(-0.18, 0.27, 0.055);
+    antenna.rotation.z = -0.18;
+    group.add(roverBody, roverHead, roverEye, antenna);
+    group.traverse((child) => {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+    return group;
+  }
+
+  private createMechanicalBuildingFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const metal = new THREE.MeshStandardMaterial({ color: rng() > 0.5 ? '#cfdcdf' : config.palette.groundAlt, roughness: 0.42, metalness: 0.32 });
+    const glow = new THREE.MeshBasicMaterial({ color: config.palette.crystal });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.22, 0.24), metal);
+    base.position.y = 0.11;
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.1, 8), metal);
+    roof.position.y = 0.27;
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.28, 6), materials.pathMaterial);
+    chimney.position.set(0.11, 0.37, -0.06);
+    for (let index = 0; index < 3; index += 1) {
+      const window = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.035, 0.012), glow);
+      window.position.set(-0.08 + index * 0.08, 0.14, 0.126);
+      group.add(window);
+    }
+    const pipe = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.014, 6, 24, Math.PI), materials.pathMaterial);
+    pipe.position.set(0, 0.08, -0.14);
+    pipe.rotation.z = Math.PI;
+    group.add(base, roof, chimney, pipe);
+    group.traverse((child) => {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+    return group;
+  }
+
+  private createCivilizedFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.42) return this.createCivilizedVillageFeature(config, rng, materials);
+    if (roll < 0.72) return this.createCivilizedPlazaFeature(config, rng, materials);
+    return this.createCivilizedWindmillFeature(config, rng, materials);
+  }
+
+  private createCivilizedVillageFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const wall = new THREE.MeshStandardMaterial({ color: '#fff0cf', roughness: 0.7, metalness: 0 });
+    const roof = new THREE.MeshStandardMaterial({
+      color: rng() > 0.5 ? config.palette.flower : config.palette.portal,
+      roughness: 0.54,
+      emissive: config.palette.portal,
+      emissiveIntensity: 0.04,
+    });
+    const houses = 1 + Math.floor(rng() * 3);
+    for (let index = 0; index < houses; index += 1) {
+      const house = new THREE.Group();
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 7), wall);
+      base.position.y = 0.09;
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), roof);
+      dome.position.y = 0.18;
+      dome.scale.y = 0.7;
+      const window = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.045, 0.012), materials.pathMaterial);
+      window.position.set(0, 0.12, 0.12);
+      house.add(base, dome, window);
+      house.position.set((rng() - 0.5) * 0.46, 0, (rng() - 0.5) * 0.46);
+      house.rotation.y = rng() * Math.PI * 2;
+      house.traverse((child) => {
+        child.castShadow = true;
+        child.receiveShadow = true;
+      });
+      group.add(house);
+    }
+    const lane = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.018, 0.08), materials.stoneShadeMaterial);
+    lane.position.y = 0.018;
+    lane.rotation.y = rng() * Math.PI;
+    group.add(lane);
+    return group;
+  }
+
+  private createCivilizedPlazaFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const plaza = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.38, 0.035, 12), materials.pathMaterial);
+    plaza.position.y = 0.018;
+    const fountain = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 10), materials.stoneMaterial);
+    fountain.position.y = 0.08;
+    const water = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 6), materials.waterMaterial);
+    water.position.y = 0.18;
+    water.scale.set(1, 0.35, 1);
+    group.add(plaza, fountain, water);
+    for (let index = 0; index < 4; index += 1) {
+      const angle = (index / 4) * Math.PI * 2;
+      const lamp = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.28, 5), materials.woodMaterial);
+      lamp.position.set(Math.cos(angle) * 0.28, 0.14, Math.sin(angle) * 0.28);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 5), new THREE.MeshBasicMaterial({ color: config.palette.accent }));
+      bulb.position.set(lamp.position.x, 0.29, lamp.position.z);
+      group.add(lamp, bulb);
+    }
+    group.traverse((child) => {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    });
+    return group;
+  }
+
+  private createCivilizedWindmillFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 0.44, 8), materials.stoneMaterial);
+    tower.position.y = 0.22;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.14, 8), new THREE.MeshStandardMaterial({ color: config.palette.flower, roughness: 0.55 }));
+    roof.position.y = 0.51;
+    const hub = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 5), materials.woodMaterial);
+    hub.position.set(0, 0.41, 0.09);
+    for (let index = 0; index < 4; index += 1) {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.16, 0.012), materials.woodMaterial);
+      blade.position.copy(hub.position);
+      blade.rotation.z = (index / 4) * Math.PI * 2;
+      blade.translateY(0.08);
+      group.add(blade);
+    }
+    group.add(tower, roof, hub);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createRockFeature(rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.32) return this.createRockCaveFeature(rng, materials);
+    if (roll < 0.58) return this.createRockFossilFeature(rng, materials);
+    if (roll < 0.78) return this.createRockMineFeature(rng, materials);
+    const group = new THREE.Group();
+    const count = 2 + Math.floor(rng() * 4);
+    for (let index = 0; index < count; index += 1) {
+      const spire = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12 + rng() * 0.09, 0), index % 2 ? materials.stoneShadeMaterial : materials.stoneMaterial);
+      spire.position.set((rng() - 0.5) * 0.36, 0.12 + index * 0.06, (rng() - 0.5) * 0.36);
+      spire.scale.set(0.8 + rng() * 0.8, 1.1 + rng() * 1.8, 0.65 + rng() * 0.8);
+      spire.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
+      spire.castShadow = true;
+      group.add(spire);
+    }
+    if (rng() > 0.4) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.014, 6, 32), materials.pathMaterial);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.036;
+      group.add(ring);
+    }
+    return group;
+  }
+
+  private createRockCaveFeature(rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const dark = new THREE.MeshBasicMaterial({ color: '#3c332f' });
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.18, 20), dark);
+    mouth.position.set(0, 0.17, 0.018);
+    mouth.scale.set(1.25, 0.86, 1);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 28, Math.PI), materials.stoneShadeMaterial);
+    arch.position.y = 0.19;
+    for (let index = 0; index < 4; index += 1) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.065 + rng() * 0.035, 0), index % 2 ? materials.stoneMaterial : materials.stoneShadeMaterial);
+      rock.position.set((rng() - 0.5) * 0.42, 0.055 + rng() * 0.07, (rng() - 0.5) * 0.12);
+      rock.scale.y = 0.55 + rng() * 0.5;
+      group.add(rock);
+    }
+    group.add(mouth, arch);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createRockFossilFeature(rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.42, 6), materials.stoneMaterial);
+    spine.position.y = 0.07;
+    spine.rotation.z = Math.PI / 2;
+    group.add(spine);
+    for (let index = 0; index < 6; index += 1) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.055 + index * 0.006, 0.006, 5, 16, Math.PI), materials.stoneMaterial);
+      rib.position.set((index - 2.5) * 0.055, 0.09, 0);
+      rib.rotation.x = Math.PI / 2;
+      rib.rotation.z = (rng() - 0.5) * 0.18;
+      group.add(rib);
+    }
+    return group;
+  }
+
+  private createRockMineFeature(rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const cart = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.14), materials.stoneShadeMaterial);
+    cart.position.y = 0.1;
+    const ore = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), materials.crystalMaterial);
+    ore.position.y = 0.18;
+    [-1, 1].forEach((side) => {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.014, 0.012), materials.pathMaterial);
+      rail.position.set(0, 0.028, side * 0.08);
+      group.add(rail);
+    });
+    group.add(cart, ore);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createCrystalFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.32) return this.createCrystalArchFeature(config, rng, materials);
+    if (roll < 0.58) return this.createCrystalMirrorPoolFeature(config, rng, materials);
+    if (roll < 0.78) return this.createCrystalFloatingRingFeature(config, rng, materials);
+    const group = new THREE.Group();
+    const haloMaterial = new THREE.MeshBasicMaterial({ color: config.palette.portal, transparent: true, opacity: 0.38, depthWrite: false });
+    const count = 3 + Math.floor(rng() * 4);
+    for (let index = 0; index < count; index += 1) {
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.1 + rng() * 0.08, 0), materials.crystalMaterial);
+      crystal.position.set((rng() - 0.5) * 0.44, 0.16 + rng() * 0.18, (rng() - 0.5) * 0.44);
+      crystal.scale.set(0.8, 1.5 + rng() * 1.6, 0.8);
+      crystal.rotation.y = rng() * Math.PI;
+      crystal.castShadow = true;
+      group.add(crystal);
+    }
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.01, 6, 48), haloMaterial);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.08;
+    group.add(halo);
+    return group;
+  }
+
+  private createCrystalArchFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const archMaterial = new THREE.MeshStandardMaterial({ color: config.palette.crystal, roughness: 0.28, emissive: config.palette.crystal, emissiveIntensity: 0.16, transparent: true, opacity: 0.9 });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.035, 8, 34, Math.PI), archMaterial);
+    arch.position.y = 0.28;
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), materials.crystalMaterial);
+    cap.position.y = 0.57;
+    group.add(arch, cap);
+    [-1, 1].forEach((side) => {
+      const base = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), materials.crystalMaterial);
+      base.position.set(side * 0.25, 0.09, 0);
+      base.scale.set(0.8, 1.4, 0.8);
+      group.add(base);
+    });
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createCrystalMirrorPoolFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(0.25, 38), materials.waterMaterial);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.y = 0.025;
+    pool.scale.set(1.35, 0.72, 1);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.012, 6, 42), materials.crystalMaterial);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.038;
+    group.add(pool, rim);
+    for (let index = 0; index < 3; index += 1) {
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.055 + rng() * 0.025, 0), materials.crystalMaterial);
+      shard.position.set((rng() - 0.5) * 0.36, 0.11 + rng() * 0.08, (rng() - 0.5) * 0.24);
+      shard.scale.y = 1.4 + rng();
+      group.add(shard);
+    }
+    return group;
+  }
+
+  private createCrystalFloatingRingFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const ringMaterial = new THREE.MeshBasicMaterial({ color: config.palette.portal, transparent: true, opacity: 0.55, depthWrite: false });
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.012, 6, 48), ringMaterial);
+    ring.position.y = 0.34;
+    ring.rotation.set(Math.PI / 2.7, rng() * Math.PI, rng() * Math.PI);
+    group.add(ring);
+    for (let index = 0; index < 5; index += 1) {
+      const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.045, 0), materials.crystalMaterial);
+      const angle = (index / 5) * Math.PI * 2;
+      shard.position.set(Math.cos(angle) * 0.2, 0.34 + Math.sin(angle * 2) * 0.04, Math.sin(angle) * 0.2);
+      group.add(shard);
+    }
+    return group;
+  }
+
+  private createRingedFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const roll = rng();
+    if (roll < 0.32) return this.createRingedCaveFeature(config, rng, materials);
+    if (roll < 0.6) return this.createRingedArchFeature(config, rng, materials);
+    if (roll < 0.82) return this.createRingedObservatoryFeature(config, rng, materials);
+    const group = new THREE.Group();
+    const monolith = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.62 + rng() * 0.22, 6), materials.stoneMaterial);
+    monolith.position.y = 0.3;
+    monolith.rotation.y = rng() * Math.PI;
+    monolith.castShadow = true;
+    group.add(monolith);
+    const orbitMaterial = new THREE.MeshBasicMaterial({ color: config.palette.accent, transparent: true, opacity: 0.62, depthWrite: false });
+    for (let index = 0; index < 2; index += 1) {
+      const orbit = new THREE.Mesh(new THREE.TorusGeometry(0.26 + index * 0.09, 0.01, 6, 48), orbitMaterial);
+      orbit.position.y = 0.42 + index * 0.08;
+      orbit.rotation.set(Math.PI / 2.8, rng() * Math.PI, rng() * Math.PI);
+      group.add(orbit);
+    }
+    const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), materials.crystalMaterial);
+    cap.position.y = 0.7;
+    group.add(cap);
+    return group;
+  }
+
+  private createRingedCaveFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const dark = new THREE.MeshBasicMaterial({ color: '#3b3451' });
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), dark);
+    mouth.position.set(0, 0.18, 0.018);
+    mouth.scale.set(1.25, 0.84, 1);
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.038, 8, 30, Math.PI), materials.stoneMaterial);
+    arch.name = 'ringedCaveArch';
+    arch.position.y = 0.19;
+    const dustMaterial = new THREE.MeshBasicMaterial({ color: config.palette.accent, transparent: true, opacity: 0.55, depthWrite: false });
+    for (let index = 0; index < 4; index += 1) {
+      const mote = new THREE.Mesh(new THREE.SphereGeometry(0.018 + rng() * 0.012, 8, 5), dustMaterial);
+      mote.position.set((rng() - 0.5) * 0.32, 0.18 + rng() * 0.2, 0.04 + rng() * 0.06);
+      group.add(mote);
+    }
+    group.add(mouth, arch);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createRingedArchFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    [-1, 1].forEach((side) => {
+      const column = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, 0.42, 7), side > 0 ? materials.stoneMaterial : materials.stoneShadeMaterial);
+      column.position.set(side * 0.26, 0.21, 0);
+      column.rotation.z = side * 0.08;
+      group.add(column);
+    });
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.04, 8, 34, Math.PI), materials.stoneMaterial);
+    arch.position.y = 0.42;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.01, 6, 46), new THREE.MeshBasicMaterial({ color: config.palette.accent, transparent: true, opacity: 0.6, depthWrite: false }));
+    ring.position.y = 0.36;
+    ring.rotation.set(Math.PI / 2.8, 0, 0.35);
+    group.add(arch, ring);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
+  private createRingedObservatoryFeature(config: PlanetConfig, rng: () => number, materials: BiomeMaterials): THREE.Group {
+    const group = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.21, 0.16, 10), materials.stoneShadeMaterial);
+    base.position.y = 0.08;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), materials.stoneMaterial);
+    dome.position.y = 0.17;
+    const scope = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.38, 8), materials.crystalMaterial);
+    scope.position.set(0.12, 0.28, 0.08);
+    scope.rotation.set(Math.PI / 2.8, 0.15, -0.65);
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), new THREE.MeshBasicMaterial({ color: config.palette.accent, transparent: true, opacity: 0.85 }));
+    lens.position.set(0.25, 0.39, 0.16);
+    group.add(base, dome, scope, lens);
+    group.traverse((child) => {
+      child.castShadow = true;
+    });
+    return group;
+  }
+
   private canPlaceDecoration(normal: THREE.Vector3, protectedNormals: THREE.Vector3[], minAngle: number): boolean {
     return normal.y > -0.82 && protectedNormals.every((protectedNormal) => normal.angleTo(protectedNormal) > minAngle);
   }
@@ -912,6 +2017,7 @@ export class PlanetGame {
     woodMaterial: THREE.Material,
     grassMaterial: THREE.Material,
     grassLightMaterial: THREE.Material,
+    featureCount = 5,
   ): void {
     const visibleFeatureNormals = [
       new THREE.Vector3(-0.52, 1, 0.56).normalize(),
@@ -920,7 +2026,7 @@ export class PlanetGame {
     let placed = 0;
     let attempts = 0;
 
-    while (placed < 5 && attempts < 110) {
+    while (placed < featureCount && attempts < featureCount * 28) {
       attempts += 1;
       const normal =
         placed < visibleFeatureNormals.length
@@ -1366,10 +2472,47 @@ export class PlanetGame {
     const rawY = (-this.screenProjector.y * 0.5 + 0.5) * height;
     const topLimit = height < 700 ? 132 : 116;
     const bottomLimit = height < 700 ? height - 176 : height - 150;
-    const x = THREE.MathUtils.clamp(rawX, 42, width - 42);
-    const y = THREE.MathUtils.clamp(rawY, topLimit, bottomLimit);
-    const visible = inFront && rawX >= 0 && rawX <= width && rawY >= topLimit && rawY <= bottomLimit;
-    return { questIndex: index, x, y, visible };
+    const leftLimit = 42;
+    const rightLimit = width - 42;
+    const onPlayerSide = normal.dot(this.playerNormal) > 0.05;
+    const visible =
+      inFront &&
+      onPlayerSide &&
+      rawX >= leftLimit &&
+      rawX <= rightLimit &&
+      rawY >= topLimit &&
+      rawY <= bottomLimit;
+
+    if (visible) {
+      return { questIndex: index, x: rawX, y: rawY, angle: 0, visible: true };
+    }
+
+    const surfaceDirection = normal.clone().addScaledVector(this.playerNormal, -normal.dot(this.playerNormal));
+    this.ensureTangent(surfaceDirection, this.playerNormal, this.getCameraForward(new THREE.Vector3()));
+
+    const cameraRight = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
+    const cameraUp = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    const screenDirection = new THREE.Vector2(surfaceDirection.dot(cameraRight), -surfaceDirection.dot(cameraUp));
+    if (screenDirection.lengthSq() < 0.0001) {
+      const projectedX = inFront ? rawX : width - rawX;
+      const projectedY = inFront ? rawY : height - rawY;
+      screenDirection.set(projectedX - width / 2, projectedY - (topLimit + bottomLimit) / 2);
+    }
+    if (screenDirection.lengthSq() < 0.0001) screenDirection.set(0, 1);
+    screenDirection.normalize();
+
+    const centerX = width / 2;
+    const centerY = (topLimit + bottomLimit) / 2;
+    const halfWidth = Math.max(1, (rightLimit - leftLimit) / 2);
+    const halfHeight = Math.max(1, (bottomLimit - topLimit) / 2);
+    const xScale = Math.abs(screenDirection.x) > 0.0001 ? halfWidth / Math.abs(screenDirection.x) : Infinity;
+    const yScale = Math.abs(screenDirection.y) > 0.0001 ? halfHeight / Math.abs(screenDirection.y) : Infinity;
+    const edgeScale = Math.min(xScale, yScale);
+    const x = THREE.MathUtils.clamp(centerX + screenDirection.x * edgeScale, leftLimit, rightLimit);
+    const y = THREE.MathUtils.clamp(centerY + screenDirection.y * edgeScale, topLimit, bottomLimit);
+    const angle = Math.atan2(screenDirection.x, -screenDirection.y);
+
+    return { questIndex: index, x, y, angle, visible: false };
   }
 
   private createQuestMarkerSprite(color: string): THREE.Sprite {

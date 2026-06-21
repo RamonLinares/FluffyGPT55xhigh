@@ -194,6 +194,7 @@ export function App() {
       <div className="planet-counter">
         <i className="fa-solid fa-sparkles" aria-hidden="true" />
         <span>Planet {save.planetNumber}</span>
+        <span>{planet.archetype}</span>
         <span>{save.completedPlanets} cleared</span>
       </div>
 
@@ -205,6 +206,7 @@ export function App() {
               left: `${snapshot.targetScreen.x}px`,
               top: `${snapshot.targetScreen.y}px`,
               '--target-color': displayQuest.color,
+              '--pointer-angle': `${snapshot.targetScreen.angle}rad`,
             } as React.CSSProperties
           }
           aria-hidden="true"

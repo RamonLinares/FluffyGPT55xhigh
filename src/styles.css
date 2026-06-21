@@ -39,6 +39,8 @@ button {
 .app-shell {
   --sky-top: #77cdfd;
   --sky-bottom: #dcfbff;
+  --sky-accent: #ffa4ef;
+  --world-accent: #ffd875;
   --portal: #ffa4ef;
   position: relative;
   width: 100%;
@@ -47,10 +49,13 @@ button {
   overflow: hidden;
   color: #28324f;
   background:
-    radial-gradient(ellipse at 16% 18%, rgba(255, 255, 255, 0.9) 0 9%, rgba(255, 255, 255, 0.28) 17%, transparent 31%),
-    radial-gradient(ellipse at 82% 24%, rgba(255, 242, 250, 0.9) 0 7%, rgba(255, 242, 250, 0.22) 18%, transparent 32%),
-    radial-gradient(ellipse at 50% 88%, rgba(255, 232, 244, 0.76) 0 18%, transparent 42%),
-    linear-gradient(180deg, var(--sky-top) 0%, #a9e7ff 44%, var(--sky-bottom) 78%, #ffe6f3 100%);
+    radial-gradient(ellipse at 18% 18%, color-mix(in srgb, var(--sky-accent) 34%, transparent) 0 8%, transparent 28%),
+    radial-gradient(ellipse at 82% 18%, color-mix(in srgb, var(--world-accent) 24%, transparent) 0 9%, transparent 31%),
+    linear-gradient(180deg, color-mix(in srgb, var(--sky-top) 86%, #ffffff) 0%, rgba(169, 231, 255, 0.72) 42%, color-mix(in srgb, var(--sky-bottom) 82%, #ffe6f3) 78%, rgba(255, 230, 243, 0.86) 100%),
+    url("/assets/images/stellar-sky-reference.png");
+  background-position: center;
+  background-size: cover;
+  background-blend-mode: screen, screen, normal, normal;
   touch-action: none;
   user-select: none;
 }
@@ -94,9 +99,13 @@ button {
 .hud-icon,
 .modal-panel,
 .diagnostics {
-  border: 1px solid rgba(255, 255, 255, 0.7);
-  background: rgba(255, 255, 255, 0.56);
-  box-shadow: 0 14px 38px rgba(68, 113, 172, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.74), rgba(236, 247, 255, 0.42)),
+    color-mix(in srgb, var(--sky-accent) 9%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 14px 38px rgba(68, 113, 172, 0.2);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: blur(18px);
 }
@@ -143,8 +152,12 @@ button {
   border: 1px solid rgba(255, 255, 255, 0.7);
   border-radius: 8px;
   color: #63708f;
-  background: rgba(255, 255, 255, 0.42);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.34);
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.3)),
+    color-mix(in srgb, var(--sky-accent) 8%, transparent);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    inset 0 -2px 0 color-mix(in srgb, var(--quest-color) 20%, transparent);
   transition:
     transform 160ms ease,
     color 160ms ease,
@@ -284,7 +297,17 @@ button {
 }
 
 .planet-counter i {
-  color: #ffb65f;
+  color: var(--world-accent);
+}
+
+.planet-counter span:nth-child(3) {
+  min-width: 66px;
+  border-radius: 7px;
+  padding: 3px 7px;
+  color: #ffffff;
+  background: linear-gradient(145deg, var(--sky-accent), var(--world-accent));
+  text-align: center;
+  text-transform: uppercase;
 }
 
 .target-pointer {
@@ -318,12 +341,15 @@ button {
 
 .target-pointer.is-edge::before {
   position: absolute;
-  bottom: -13px;
-  width: 0;
-  height: 0;
-  border-left: 8px solid transparent;
-  border-right: 8px solid transparent;
-  border-top: 10px solid color-mix(in srgb, var(--target-color) 80%, #ffffff);
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 12px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--target-color) 80%, #ffffff);
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
+  transform: translate(-50%, -50%) rotate(var(--pointer-angle, 0rad)) translateY(-34px);
+  transform-origin: center;
   content: "";
 }
 

@@ -1,4 +1,4 @@
-import { PlanetConfig, PlanetPalette, QUEST_COUNT, QuestConfig, QuestKind } from './types';
+import { PlanetArchetype, PlanetConfig, PlanetPalette, QUEST_COUNT, QuestConfig, QuestKind } from './types';
 import { SaveState } from './types';
 
 export function hashString(value: string): number {
@@ -21,8 +21,10 @@ export function createRng(seed: number): () => number {
   };
 }
 
-const palettes: PlanetPalette[] = [
-  {
+const archetypes: PlanetArchetype[] = ['garden', 'ocean', 'ringed', 'forest', 'mechanical', 'civilized', 'rock', 'crystal'];
+
+const palettes: Record<PlanetArchetype, PlanetPalette> = {
+  garden: {
     skyTop: '#77cdfd',
     skyBottom: '#dcfbff',
     ground: '#8fdc74',
@@ -35,49 +37,110 @@ const palettes: PlanetPalette[] = [
     portal: '#ffa4ef',
     player: '#fff8ee',
   },
-  {
-    skyTop: '#9bd7ff',
-    skyBottom: '#f3ddff',
-    ground: '#a7d8ff',
-    groundAlt: '#f5c8df',
-    foliage: '#75c7d7',
-    flower: '#ffb486',
-    crystal: '#8ee8dc',
-    accent: '#f8eb7d',
-    shadow: '#7488b8',
-    portal: '#d7adff',
+  ocean: {
+    skyTop: '#6fd6ff',
+    skyBottom: '#dffbff',
+    ground: '#62d5c7',
+    groundAlt: '#ffe6a6',
+    foliage: '#54bfa7',
+    flower: '#ff8fb2',
+    crystal: '#79f2ff',
+    accent: '#fff278',
+    shadow: '#5b87a4',
+    portal: '#7df7ff',
     player: '#fffaf0',
   },
-  {
-    skyTop: '#ffe7b7',
-    skyBottom: '#ddf4ff',
-    ground: '#cce985',
-    groundAlt: '#ffc9af',
-    foliage: '#83c567',
-    flower: '#e9a6ff',
-    crystal: '#8fd5ff',
-    accent: '#ffcf69',
-    shadow: '#8797ad',
+  ringed: {
+    skyTop: '#8aa4ff',
+    skyBottom: '#ffe1fb',
+    ground: '#a9d47c',
+    groundAlt: '#e9c995',
+    foliage: '#7ec56d',
+    flower: '#ffb0df',
+    crystal: '#bda4ff',
+    accent: '#ffe58a',
+    shadow: '#67719e',
+    portal: '#ffa4ef',
+    player: '#fff8ff',
+  },
+  forest: {
+    skyTop: '#75d8bf',
+    skyBottom: '#e5f9db',
+    ground: '#72c760',
+    groundAlt: '#c6a76d',
+    foliage: '#237c56',
+    flower: '#ffcf7f',
+    crystal: '#9cebd9',
+    accent: '#f9f06d',
+    shadow: '#4b705e',
+    portal: '#b8ffca',
+    player: '#fff7ea',
+  },
+  mechanical: {
+    skyTop: '#9fb8e8',
+    skyBottom: '#eff4ff',
+    ground: '#9eb3bb',
+    groundAlt: '#6c7b8a',
+    foliage: '#7ec7ba',
+    flower: '#ffcf6a',
+    crystal: '#77e4ff',
+    accent: '#ffba57',
+    shadow: '#56667b',
+    portal: '#7ee9ff',
+    player: '#fff8ee',
+  },
+  civilized: {
+    skyTop: '#ffaecf',
+    skyBottom: '#e9f7ff',
+    ground: '#92d98f',
+    groundAlt: '#f4c27e',
+    foliage: '#5aae67',
+    flower: '#ff8da8',
+    crystal: '#83d8ff',
+    accent: '#ffd56d',
+    shadow: '#7d8298',
+    portal: '#cab1ff',
+    player: '#fffaf0',
+  },
+  rock: {
+    skyTop: '#ffc27d',
+    skyBottom: '#e4f0ff',
+    ground: '#c8a978',
+    groundAlt: '#8e7d6a',
+    foliage: '#8cac62',
+    flower: '#ffb66f',
+    crystal: '#9ed9ff',
+    accent: '#ffd36f',
+    shadow: '#77685e',
+    portal: '#ff9f8f',
+    player: '#fff7ea',
+  },
+  crystal: {
+    skyTop: '#a7ecff',
+    skyBottom: '#f9ddff',
+    ground: '#b9e7df',
+    groundAlt: '#d9c4ff',
+    foliage: '#7dcfc8',
+    flower: '#ff9ce4',
+    crystal: '#a98cff',
+    accent: '#f8ff91',
+    shadow: '#7186aa',
     portal: '#9affd8',
     player: '#fff8ff',
   },
-  {
-    skyTop: '#8ee2d6',
-    skyBottom: '#f5d6ff',
-    ground: '#edbbc8',
-    groundAlt: '#c5eaff',
-    foliage: '#80cdb0',
-    flower: '#fff092',
-    crystal: '#bca3ff',
-    accent: '#ff9aa2',
-    shadow: '#8e89aa',
-    portal: '#c1fff4',
-    player: '#fff7ea',
-  },
-];
+};
 
 const nameStarts = ['Luma', 'Momo', 'Aeri', 'Niko', 'Sora', 'Pipi', 'Mira', 'Yume'];
-const nameEnds = ['Bloom', 'Mist', 'Mallow', 'Quartz', 'Drift', 'Petal', 'Nova', 'Mochi'];
+const nameEnds: Record<PlanetArchetype, string[]> = {
+  garden: ['Bloom', 'Mallow', 'Petal', 'Mochi'],
+  ocean: ['Tide', 'Lagoon', 'Reef', 'Pearl'],
+  ringed: ['Halo', 'Orbit', 'Nova', 'Drift'],
+  forest: ['Canopy', 'Moss', 'Grove', 'Fern'],
+  mechanical: ['Gear', 'Chrome', 'Circuit', 'Foundry'],
+  civilized: ['Harbor', 'Beacon', 'Village', 'Market'],
+  rock: ['Mesa', 'Crag', 'Canyon', 'Quartz'],
+  crystal: ['Prism', 'Quartz', 'Aurora', 'Glint'],
+};
 
 const questTemplates: Array<{
   kind: QuestKind;
@@ -93,13 +156,13 @@ const questTemplates: Array<{
 
 export function buildPlanetConfig(save: SaveState): PlanetConfig {
   const rng = createRng(save.seed + save.planetNumber * 8191);
-  const paletteIndex = Math.floor(rng() * palettes.length);
-  const palette = save.planetNumber === 1 ? palettes[0] : palettes[paletteIndex];
+  const archetype = save.planetNumber === 1 ? 'garden' : archetypes[Math.floor(rng() * archetypes.length)];
+  const palette = palettes[archetype];
   const name =
     save.planetNumber === 1
       ? 'Luma Planet'
       : `${nameStarts[Math.floor(rng() * nameStarts.length)]} ${
-          nameEnds[Math.floor(rng() * nameEnds.length)]
+          nameEnds[archetype][Math.floor(rng() * nameEnds[archetype].length)]
         }`;
 
   const normals = createQuestNormals(rng);
@@ -122,6 +185,7 @@ export function buildPlanetConfig(save: SaveState): PlanetConfig {
     number: save.planetNumber,
     seed: save.seed,
     name,
+    archetype,
     radius: 8,
     palette,
     quests,
@@ -133,6 +197,13 @@ export function buildPlanetConfig(save: SaveState): PlanetConfig {
             normals.reduce((sum, normal) => sum + normal[1], 0) * -1 + 1.8,
             normals.reduce((sum, normal) => sum + normal[2], 0) * -1,
           ]),
+    stellar: {
+      primary: archetype === 'rock' ? '#ffd28a' : archetype === 'mechanical' ? '#bfe8ff' : '#fff7d0',
+      secondary: rng() > 0.42 || archetype === 'ringed' ? palette.portal : null,
+      moonCount: archetype === 'ringed' ? 3 : archetype === 'ocean' || archetype === 'civilized' ? 2 : Math.floor(rng() * 3),
+      hasRings: archetype === 'ringed' || rng() > 0.72,
+      hasCivilization: archetype === 'civilized' || archetype === 'mechanical' || rng() > 0.9,
+    },
   };
 }
 

@@ -2,6 +2,15 @@ export const QUEST_COUNT = 5;
 export const ALL_QUESTS_MASK = (1 << QUEST_COUNT) - 1;
 
 export type QuestKind = 'sprout' | 'crystal' | 'star' | 'bell' | 'lantern';
+export type PlanetArchetype =
+  | 'garden'
+  | 'ocean'
+  | 'ringed'
+  | 'forest'
+  | 'mechanical'
+  | 'civilized'
+  | 'rock'
+  | 'crystal';
 
 export interface SaveState {
   version: 1;
@@ -40,10 +49,18 @@ export interface PlanetConfig {
   number: number;
   seed: number;
   name: string;
+  archetype: PlanetArchetype;
   radius: number;
   palette: PlanetPalette;
   quests: QuestConfig[];
   portalNormal: [number, number, number];
+  stellar: {
+    primary: string;
+    secondary: string | null;
+    moonCount: number;
+    hasRings: boolean;
+    hasCivilization: boolean;
+  };
 }
 
 export interface RendererStats {
@@ -62,6 +79,7 @@ export interface GameSnapshot {
     questIndex: number;
     x: number;
     y: number;
+    angle: number;
     visible: boolean;
   } | null;
   allComplete: boolean;
