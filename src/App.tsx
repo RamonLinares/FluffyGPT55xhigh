@@ -37,8 +37,6 @@ export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<PlanetGame | null>(null);
   const lastPlanetKeyRef = useRef('');
-  const lastSurfaceTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
-  const activeMovePointerRef = useRef<number | null>(null);
   const [save, setSave] = useState<SaveState>(() => loadSave());
   const [snapshot, setSnapshot] = useState<GameSnapshot>(emptySnapshot);
   const [paused, setPaused] = useState(false);
@@ -141,87 +139,8 @@ export function App() {
     setCodeOpen(false);
   }
 
-  function isBlockedSurfaceTarget(target: EventTarget | null): boolean {
-    return (
-      target instanceof Element &&
-      Boolean(target.closest('.hud, .quest-ribbon, .planet-counter, .touch-controls, .modal-backdrop, button, input'))
-    );
-  }
-
-  function updateSurfaceMove(clientX: number, clientY: number) {
-    const game = gameRef.current;
-    const host = hostRef.current;
-    if (!game || !host) return;
-
-    const rect = host.getBoundingClientRect();
-    const centerX = rect.left + rect.width / 2;
-    const centerY = rect.top + rect.height * 0.56;
-    const dx = clientX - centerX;
-    const dy = clientY - centerY;
-    const distance = Math.hypot(dx, dy);
-    const deadzone = Math.max(22, Math.min(rect.width, rect.height) * 0.045);
-
-    if (distance <= deadzone) {
-      game.setTouchMove(0, 0);
-      return;
-    }
-
-    const radius = Math.max(96, Math.min(rect.width, rect.height) * 0.34);
-    const strength = Math.min(1, (distance - deadzone) / (radius - deadzone));
-    const shapedStrength = Math.pow(strength, 0.88);
-    game.setTouchMove((-dx / distance) * shapedStrength, (-dy / distance) * shapedStrength);
-  }
-
-  function stopSurfaceMove(event?: React.PointerEvent<HTMLElement>) {
-    const pointerId = activeMovePointerRef.current;
-    if (pointerId === null) return;
-    if (event && event.currentTarget.hasPointerCapture(pointerId)) {
-      event.currentTarget.releasePointerCapture(pointerId);
-    }
-    activeMovePointerRef.current = null;
-    gameRef.current?.setTouchMove(0, 0);
-  }
-
-  function handleSurfacePointerDown(event: React.PointerEvent<HTMLElement>) {
-    gameRef.current?.unlockAudio();
-    if (paused || codeOpen) return;
-    if (isBlockedSurfaceTarget(event.target)) return;
-
-    const now = performance.now();
-    const previous = lastSurfaceTapRef.current;
-    if (previous && now - previous.time < 330 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) < 54) {
-      gameRef.current?.triggerJump();
-      lastSurfaceTapRef.current = null;
-      stopSurfaceMove(event);
-      return;
-    }
-    lastSurfaceTapRef.current = { time: now, x: event.clientX, y: event.clientY };
-
-    activeMovePointerRef.current = event.pointerId;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    updateSurfaceMove(event.clientX, event.clientY);
-  }
-
-  function handleSurfacePointerMove(event: React.PointerEvent<HTMLElement>) {
-    if (activeMovePointerRef.current !== event.pointerId || paused || codeOpen) return;
-    event.preventDefault();
-    updateSurfaceMove(event.clientX, event.clientY);
-  }
-
-  function handleSurfacePointerRelease(event: React.PointerEvent<HTMLElement>) {
-    if (activeMovePointerRef.current !== event.pointerId) return;
-    stopSurfaceMove(event);
-  }
-
   return (
-    <main
-      className="app-shell"
-      onPointerDown={handleSurfacePointerDown}
-      onPointerMove={handleSurfacePointerMove}
-      onPointerUp={handleSurfacePointerRelease}
-      onPointerCancel={handleSurfacePointerRelease}
-      onLostPointerCapture={handleSurfacePointerRelease}
-    >
+    <main className="app-shell">
       <div ref={hostRef} className="game-layer" />
 
       <div className="hud hud-top" aria-live="polite">

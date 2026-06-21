@@ -18,14 +18,8 @@ const JUMP_IMPULSE = 4.1;
 const BOOST_DURATION = 0.58;
 const BOOST_COOLDOWN = 1.35;
 const BOOST_SPEED_BONUS = 1.45;
-const MOVE_FORWARD_SPEED = 2.05;
-const MOVE_BACKPEDAL_SPEED = 1.35;
-const MOVE_ACCELERATION = 7.4;
-const MOVE_DECELERATION = 5.2;
-const MOVE_TURN_RATE = 3.65;
-const TOUCH_SPEED_SCALE = 0.72;
-const TOUCH_TURN_RATE_SCALE = 0.58;
-const INPUT_DEADZONE = 0.08;
+const MOVE_SPEED = 4.4;
+const CAMERA_YAW_SPEED = 0.006;
 
 export class PlanetGame {
   private readonly container: HTMLElement;
@@ -51,6 +45,7 @@ export class PlanetGame {
   private completionTimers = new Map<number, number>();
   private keyState = new Set<string>();
   private touchMove = new THREE.Vector2();
+  private touchMoveActive = false;
   private playerNormal = new THREE.Vector3(0, 1, 0);
   private playerGroundOffset = 0;
   private jumpHeight = 0;
@@ -63,10 +58,14 @@ export class PlanetGame {
   private playerFacing = new THREE.Vector3(0, 0, 1);
   private playerIsMoving = false;
   private playerLookBack = false;
+  private cameraYaw = 0;
+  private lookPointerId: number | null = null;
+  private movePointerId: number | null = null;
+  private lastPointerX = 0;
+  private lastTapTime = 0;
   private boostTimer = 0;
   private boostCooldown = 0;
   private boostTrailTimer = 0;
-  private cameraVelocity = new THREE.Vector3();
   private actionQueued = false;
   private nearQuestIndex: number | null = null;
   private paused = false;
@@ -91,6 +90,7 @@ export class PlanetGame {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0xffffff, 0);
     this.renderer.domElement.className = 'webgl-canvas';
+    this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
     this.camera.position.set(0, 7.4, 8.2);
@@ -116,6 +116,10 @@ export class PlanetGame {
     this.actionQueued = false;
     this.nearQuestIndex = null;
     this.completionTimers.clear();
+    this.touchMove.set(0, 0);
+    this.touchMoveActive = false;
+    this.lookPointerId = null;
+    this.movePointerId = null;
     this.playerNormal.set(0, 1, 0);
     this.playerGroundOffset = 0;
     this.jumpHeight = 0;
@@ -147,7 +151,7 @@ export class PlanetGame {
     this.createPortal(this.config);
     this.applySave(save);
     this.updatePlayer(0);
-    this.updateCamera(1 / 60);
+    this.updateCamera(1 / 60, true);
     this.emitSnapshot('A new tiny world is blooming.');
   }
 
@@ -181,6 +185,7 @@ export class PlanetGame {
 
   setTouchMove(x: number, y: number): void {
     this.touchMove.set(THREE.MathUtils.clamp(x, -1, 1), THREE.MathUtils.clamp(y, -1, 1));
+    this.touchMoveActive = this.touchMove.lengthSq() > 0.0001;
   }
 
   triggerAction(): void {
@@ -222,6 +227,11 @@ export class PlanetGame {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.clearInput);
     document.removeEventListener('visibilitychange', this.onVisibility);
+    this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
+    this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
+    this.renderer.domElement.removeEventListener('pointercancel', this.onPointerUp);
+    this.renderer.domElement.removeEventListener('lostpointercapture', this.onPointerUp);
     this.disposeObject(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -257,6 +267,8 @@ export class PlanetGame {
       input: {
         keyboard: Array.from(this.keyState),
         touch: this.touchMove.toArray(),
+        touchActive: this.touchMoveActive,
+        cameraYaw: this.cameraYaw,
       },
     };
   }
@@ -292,30 +304,26 @@ export class PlanetGame {
 
   private updateMovement(delta: number): void {
     const input = this.getInputVector();
-    const touchActive = this.touchMove.lengthSq() > 0.0001;
     this.ensureTangent(this.lastMove, this.playerNormal, FORWARD);
-    this.ensureTangent(this.moveDirection, this.playerNormal, this.lastMove);
     const boostActive = this.boostTimer > 0;
-    const hasInput = input.lengthSq() >= 0.0001;
+    const inputMagnitude = input.length();
+    const hasInput = inputMagnitude > 0.001;
     this.playerLookBack = hasInput && input.y < -0.05 && Math.abs(input.x) < 0.18;
 
+    const cameraForward = this.getCameraForward(new THREE.Vector3());
+    const cameraRight = new THREE.Vector3().crossVectors(cameraForward, this.playerNormal).normalize();
     let targetSpeed = 0;
     let desiredMove: THREE.Vector3 | null = null;
+
     if (hasInput) {
-      const forward = this.lastMove.clone();
-      this.ensureTangent(forward, this.playerNormal, FORWARD);
-      const right = new THREE.Vector3().crossVectors(forward, this.playerNormal).normalize();
-      desiredMove = right.multiplyScalar(input.x).add(forward.multiplyScalar(input.y));
+      desiredMove = cameraForward.clone().multiplyScalar(input.y).addScaledVector(cameraRight, input.x);
       if (desiredMove.lengthSq() > 0.0001) {
         desiredMove.normalize();
-        targetSpeed =
-          (this.playerLookBack ? MOVE_BACKPEDAL_SPEED : MOVE_FORWARD_SPEED) *
-          Math.min(1, input.length()) *
-          (touchActive ? TOUCH_SPEED_SCALE : 1);
+        targetSpeed = MOVE_SPEED * inputMagnitude;
       }
     } else if (boostActive) {
-      desiredMove = this.lastMove.clone();
-      targetSpeed = MOVE_FORWARD_SPEED;
+      desiredMove = cameraForward.clone();
+      targetSpeed = MOVE_SPEED;
     }
 
     if (boostActive) {
@@ -325,34 +333,27 @@ export class PlanetGame {
       targetSpeed = Math.min(targetSpeed, 0.55);
     }
 
-    if (desiredMove) {
-      this.rotateTangentTowards(
-        this.moveDirection,
-        desiredMove,
-        this.playerNormal,
-        MOVE_TURN_RATE * (touchActive ? TOUCH_TURN_RATE_SCALE : 1) * delta,
-      );
-      if (!this.playerLookBack) {
-        this.lastMove.copy(this.moveDirection);
-      }
-    }
-
-    const rate = targetSpeed > this.moveSpeed ? MOVE_ACCELERATION : MOVE_DECELERATION;
-    this.moveSpeed = moveTowards(this.moveSpeed, targetSpeed, rate * delta);
-    const maxVisualSpeed = MOVE_FORWARD_SPEED + BOOST_SPEED_BONUS;
+    this.moveSpeed = targetSpeed;
+    const maxVisualSpeed = MOVE_SPEED + BOOST_SPEED_BONUS;
     this.movementAmount = THREE.MathUtils.lerp(
       this.movementAmount,
       THREE.MathUtils.clamp(this.moveSpeed / maxVisualSpeed, 0, 1),
       Math.min(1, delta * 8),
     );
     this.playerIsMoving = this.moveSpeed > 0.035;
-    if (!this.playerIsMoving) return;
+    if (!this.playerIsMoving || !desiredMove) return;
 
-    const previousNormal = this.playerNormal.clone();
-    const move = this.moveDirection.clone();
-    this.playerNormal.addScaledVector(move, (this.moveSpeed * delta) / (this.config?.radius ?? 8)).normalize();
-    this.transportTangent(this.moveDirection, previousNormal, this.playerNormal, move);
-    this.transportTangent(this.lastMove, previousNormal, this.playerNormal, this.moveDirection);
+    const standRadius = this.getStandRadius(this.playerNormal);
+    const angle = (this.moveSpeed * delta) / Math.max(standRadius, 0.001);
+    const axis = new THREE.Vector3().crossVectors(this.playerNormal, desiredMove);
+    if (axis.lengthSq() < 0.000001) return;
+
+    const rotation = new THREE.Quaternion().setFromAxisAngle(axis.normalize(), angle);
+    this.playerNormal.applyQuaternion(rotation).normalize();
+    this.lastMove.applyQuaternion(rotation);
+    this.ensureTangent(this.lastMove, this.playerNormal, FORWARD);
+    this.moveDirection.copy(desiredMove).applyQuaternion(rotation);
+    this.ensureTangent(this.moveDirection, this.playerNormal, this.lastMove);
   }
 
   private updateJump(delta: number): void {
@@ -376,16 +377,17 @@ export class PlanetGame {
     const radius = this.config.radius + 0.6 + this.playerGroundOffset + this.jumpHeight;
     const position = this.playerNormal.clone().multiplyScalar(radius);
     const moving = this.movementAmount;
-    const toCamera = this.camera.position.clone().sub(position).projectOnPlane(this.playerNormal);
+    const cameraForward = this.getCameraForward(new THREE.Vector3());
+    const toCamera = cameraForward.clone().multiplyScalar(-1).projectOnPlane(this.playerNormal);
     if (toCamera.lengthSq() < 0.001) {
       toCamera.copy(this.lastMove).multiplyScalar(-1);
     }
     toCamera.normalize();
-    const movingBackward = this.moveDirection.dot(this.lastMove) < -0.25;
-    const showBack = this.playerIsMoving && !this.playerLookBack && !movingBackward;
-    const desiredFacing = showBack ? toCamera.clone().multiplyScalar(-1) : toCamera.clone();
+    const desiredFacing = this.playerIsMoving ? this.moveDirection.clone() : toCamera.clone();
+    if (desiredFacing.lengthSq() < 0.001) desiredFacing.copy(toCamera);
     desiredFacing.projectOnPlane(this.playerNormal).normalize();
-    const turnRate = showBack ? 2.15 : this.playerLookBack ? 2.35 : 1.65;
+    const showBack = this.playerIsMoving && desiredFacing.dot(toCamera) < -0.18;
+    const turnRate = this.playerIsMoving ? 3.35 : 1.65;
     this.rotateTangentTowards(this.playerFacing, desiredFacing, this.playerNormal, turnRate * delta);
 
     const right = new THREE.Vector3().crossVectors(this.playerNormal, this.playerFacing).normalize();
@@ -580,20 +582,22 @@ export class PlanetGame {
     }
   }
 
-  private updateCamera(delta: number): void {
+  private updateCamera(_delta: number, snap = false): void {
     if (!this.config) return;
-    const cameraNormalOffset = this.config.radius * 0.72;
-    const cameraBackOffset = this.config.radius * -0.96;
-    const focus = this.player.position
-      .clone()
-      .addScaledVector(this.playerNormal, 0.58)
-      .addScaledVector(this.lastMove, 1.5);
+    const cameraForward = this.getCameraForward(new THREE.Vector3());
+    const cameraNormalOffset = this.config.radius * 0.36;
+    const cameraBackOffset = this.config.radius * -0.7;
+    const focus = this.player.position.clone().addScaledVector(this.playerNormal, 0.6);
     const desired = this.player.position
       .clone()
       .addScaledVector(this.playerNormal, cameraNormalOffset)
-      .addScaledVector(this.lastMove, cameraBackOffset);
-    this.camera.position.smoothDamp(desired, this.cameraVelocity, 0.34, 100, delta);
-    this.camera.up.lerp(this.playerNormal, 0.06).normalize();
+      .addScaledVector(cameraForward, cameraBackOffset);
+    if (snap) {
+      this.camera.position.copy(desired);
+    } else {
+      this.camera.position.lerp(desired, this.playerIsMoving ? 0.08 : 0.04);
+    }
+    this.camera.up.copy(this.playerNormal);
     this.camera.lookAt(focus);
   }
 
@@ -1771,7 +1775,9 @@ export class PlanetGame {
       blending: THREE.AdditiveBlending,
     });
     const geometry = new THREE.SphereGeometry(0.035, 8, 6);
-    const tangentRight = new THREE.Vector3().crossVectors(this.playerNormal, this.lastMove).normalize();
+    const trailDirection = this.moveDirection.clone();
+    this.ensureTangent(trailDirection, this.playerNormal, this.getCameraForward(new THREE.Vector3()));
+    const tangentRight = new THREE.Vector3().crossVectors(this.playerNormal, trailDirection).normalize();
     const timeSeed = Math.floor(performance.now() * 1000) % 997;
     const rng = createRng((this.config.seed + timeSeed) ^ 0x51ee77);
     for (let index = 0; index < 5; index += 1) {
@@ -1780,12 +1786,12 @@ export class PlanetGame {
       particle.position
         .copy(this.player.position)
         .addScaledVector(this.playerNormal, -0.18 + rng() * 0.08)
-        .addScaledVector(this.lastMove, -0.38 - rng() * 0.22)
+        .addScaledVector(trailDirection, -0.38 - rng() * 0.22)
         .addScaledVector(tangentRight, side);
       particle.userData.burstVelocity = this.playerNormal
         .clone()
         .multiplyScalar(0.35 + rng() * 0.28)
-        .addScaledVector(this.lastMove, -0.45 - rng() * 0.35)
+        .addScaledVector(trailDirection, -0.45 - rng() * 0.35)
         .addScaledVector(tangentRight, side * 0.9);
       particle.userData.life = 0.32 + rng() * 0.16;
       this.planetRoot.add(particle);
@@ -1817,22 +1823,34 @@ export class PlanetGame {
   }
 
   private getInputVector(): THREE.Vector2 {
-    const keyboard = new THREE.Vector2(
-      Number(this.keyState.has('ArrowRight') || this.keyState.has('KeyD')) -
-        Number(this.keyState.has('ArrowLeft') || this.keyState.has('KeyA')),
-      Number(this.keyState.has('ArrowUp') || this.keyState.has('KeyW')) -
-        Number(this.keyState.has('ArrowDown') || this.keyState.has('KeyS')),
-    );
-    keyboard.add(this.touchMove);
-    const length = keyboard.length();
-    if (length < INPUT_DEADZONE) {
-      keyboard.set(0, 0);
-    } else if (length > 1) {
-      keyboard.normalize();
-    } else if (length > 0) {
-      keyboard.multiplyScalar(((length - INPUT_DEADZONE) / (1 - INPUT_DEADZONE)) / length);
+    const input = new THREE.Vector2();
+    if (this.touchMoveActive) {
+      input.copy(this.touchMove);
+    } else {
+      input.set(
+        Number(this.keyState.has('ArrowRight') || this.keyState.has('KeyD')) -
+          Number(this.keyState.has('ArrowLeft') || this.keyState.has('KeyA')),
+        Number(this.keyState.has('ArrowUp') || this.keyState.has('KeyW')) -
+          Number(this.keyState.has('ArrowDown') || this.keyState.has('KeyS')),
+      );
     }
-    return keyboard;
+    if (input.lengthSq() > 1) input.normalize();
+    return input;
+  }
+
+  private getCameraForward(target: THREE.Vector3): THREE.Vector3 {
+    this.ensureTangent(this.lastMove, this.playerNormal, FORWARD);
+    target.copy(this.lastMove);
+    if (Math.abs(this.cameraYaw) > 0.000001) {
+      target.applyQuaternion(new THREE.Quaternion().setFromAxisAngle(this.playerNormal, this.cameraYaw));
+    }
+    this.ensureTangent(target, this.playerNormal, this.lastMove);
+    return target;
+  }
+
+  private getStandRadius(normal: THREE.Vector3): number {
+    if (!this.config) return 8;
+    return this.config.radius + terrainHeight(normal, this.config.seed);
   }
 
   private placeOnPlanet(group: THREE.Object3D, normal: THREE.Vector3, distance: number): void {
@@ -1929,6 +1947,11 @@ export class PlanetGame {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.clearInput);
     document.addEventListener('visibilitychange', this.onVisibility);
+    this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
+    this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
+    this.renderer.domElement.addEventListener('pointercancel', this.onPointerUp);
+    this.renderer.domElement.addEventListener('lostpointercapture', this.onPointerUp);
   }
 
   private resize = (): void => {
@@ -1943,6 +1966,7 @@ export class PlanetGame {
   };
 
   private onKeyDown = (event: KeyboardEvent): void => {
+    if (this.isTypingTarget(event.target)) return;
     if (event.code === 'Space') {
       event.preventDefault();
       this.triggerJump();
@@ -1972,11 +1996,101 @@ export class PlanetGame {
   private clearInput = (): void => {
     this.keyState.clear();
     this.touchMove.set(0, 0);
+    this.touchMoveActive = false;
+    this.lookPointerId = null;
+    this.movePointerId = null;
   };
 
   private onVisibility = (): void => {
     if (document.hidden) this.clearInput();
   };
+
+  private onPointerDown = (event: PointerEvent): void => {
+    if (this.paused) return;
+    void this.audio.unlock();
+    const now = performance.now();
+    if (now - this.lastTapTime < 320) {
+      this.triggerJump();
+      this.lastTapTime = 0;
+    } else {
+      this.lastTapTime = now;
+    }
+
+    if (this.isScreenMovePointer(event)) {
+      this.movePointerId = event.pointerId;
+      this.touchMoveActive = true;
+      this.updatePressMove(event);
+      this.renderer.domElement.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+
+    this.lookPointerId = event.pointerId;
+    this.lastPointerX = event.clientX;
+    this.renderer.domElement.setPointerCapture(event.pointerId);
+  };
+
+  private onPointerMove = (event: PointerEvent): void => {
+    if (this.movePointerId === event.pointerId) {
+      this.updatePressMove(event);
+      event.preventDefault();
+      return;
+    }
+    if (this.lookPointerId !== event.pointerId) return;
+    const deltaX = event.clientX - this.lastPointerX;
+    this.lastPointerX = event.clientX;
+    this.cameraYaw -= deltaX * CAMERA_YAW_SPEED;
+  };
+
+  private onPointerUp = (event: PointerEvent): void => {
+    if (this.movePointerId === event.pointerId) {
+      this.movePointerId = null;
+      this.stopPressMove();
+      if (this.renderer.domElement.hasPointerCapture(event.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(event.pointerId);
+      }
+      return;
+    }
+
+    if (this.lookPointerId === event.pointerId) {
+      this.lookPointerId = null;
+      if (this.renderer.domElement.hasPointerCapture(event.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(event.pointerId);
+      }
+    }
+  };
+
+  private updatePressMove(event: PointerEvent): void {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const halfWidth = Math.max(rect.width / 2, 1);
+    const halfHeight = Math.max(rect.height / 2, 1);
+    const dx = event.clientX - centerX;
+    const dy = centerY - event.clientY;
+    const deadzone = Math.min(42, Math.max(18, Math.min(rect.width, rect.height) * 0.045));
+
+    if (Math.hypot(dx, dy) < deadzone) {
+      this.touchMove.set(0, 0);
+      return;
+    }
+
+    this.touchMove.set(dx / halfWidth, dy / halfHeight);
+    if (this.touchMove.lengthSq() > 1) this.touchMove.normalize();
+  }
+
+  private stopPressMove(): void {
+    this.touchMove.set(0, 0);
+    this.touchMoveActive = false;
+  }
+
+  private isScreenMovePointer(event: PointerEvent): boolean {
+    return event.pointerType === 'touch' || event.pointerType === 'pen';
+  }
+
+  private isTypingTarget(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
+  }
 
   private exposeDiagnostics(): void {
     const diagnostics = {
@@ -2010,47 +2124,3 @@ function randomNormal(rng: () => number): THREE.Vector3 {
   const radius = Math.sqrt(Math.max(0, 1 - z * z));
   return new THREE.Vector3(Math.cos(theta) * radius, z, Math.sin(theta) * radius);
 }
-
-function moveTowards(current: number, target: number, maxDelta: number): number {
-  if (Math.abs(target - current) <= maxDelta) return target;
-  return current + Math.sign(target - current) * maxDelta;
-}
-
-declare module 'three' {
-  interface Vector3 {
-    smoothDamp(
-      target: THREE.Vector3,
-      velocity: THREE.Vector3,
-      smoothTime: number,
-      maxSpeed: number,
-      delta: number,
-    ): this;
-  }
-}
-
-THREE.Vector3.prototype.smoothDamp = function smoothDamp(
-  target: THREE.Vector3,
-  velocity: THREE.Vector3,
-  smoothTime: number,
-  maxSpeed: number,
-  delta: number,
-) {
-  const omega = 2 / Math.max(0.0001, smoothTime);
-  const x = omega * delta;
-  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
-  const change = this.clone().sub(target);
-  const originalTarget = target.clone();
-  const maxChange = maxSpeed * smoothTime;
-  change.clampLength(0, maxChange);
-  target = this.clone().sub(change);
-  const temp = velocity.clone().addScaledVector(change, omega).multiplyScalar(delta);
-  velocity.sub(temp.clone().multiplyScalar(omega)).multiplyScalar(exp);
-  this.copy(target.clone().add(change.add(temp).multiplyScalar(exp)));
-  const originalMinusCurrent = originalTarget.clone().sub(this);
-  const currentMinusOriginal = this.clone().sub(originalTarget);
-  if (originalMinusCurrent.dot(currentMinusOriginal) > 0) {
-    this.copy(originalTarget);
-    velocity.copy(this.clone().sub(originalTarget).divideScalar(delta));
-  }
-  return this;
-};
