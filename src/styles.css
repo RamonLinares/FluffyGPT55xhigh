@@ -49,13 +49,13 @@ button {
   overflow: hidden;
   color: #28324f;
   background:
-    radial-gradient(ellipse at 18% 18%, color-mix(in srgb, var(--sky-accent) 34%, transparent) 0 8%, transparent 28%),
-    radial-gradient(ellipse at 82% 18%, color-mix(in srgb, var(--world-accent) 24%, transparent) 0 9%, transparent 31%),
-    linear-gradient(180deg, color-mix(in srgb, var(--sky-top) 86%, #ffffff) 0%, rgba(169, 231, 255, 0.72) 42%, color-mix(in srgb, var(--sky-bottom) 82%, #ffe6f3) 78%, rgba(255, 230, 243, 0.86) 100%),
-    url("/assets/images/stellar-sky-reference.png");
+    radial-gradient(ellipse at 18% 18%, color-mix(in srgb, var(--sky-accent) 24%, transparent) 0 8%, transparent 30%),
+    radial-gradient(ellipse at 82% 18%, color-mix(in srgb, var(--world-accent) 18%, transparent) 0 9%, transparent 31%),
+    linear-gradient(180deg, color-mix(in srgb, var(--sky-top) 34%, transparent) 0%, rgba(169, 231, 255, 0.2) 42%, color-mix(in srgb, var(--sky-bottom) 32%, transparent) 78%, rgba(255, 230, 243, 0.28) 100%),
+    var(--sky-image);
   background-position: center;
   background-size: cover;
-  background-blend-mode: screen, screen, normal, normal;
+  background-blend-mode: screen, screen, soft-light, normal;
   touch-action: none;
   user-select: none;
 }
@@ -97,8 +97,7 @@ button {
 .planet-counter,
 .hud-button,
 .hud-icon,
-.modal-panel,
-.diagnostics {
+.modal-panel {
   border: 1px solid rgba(255, 255, 255, 0.76);
   background:
     linear-gradient(145deg, rgba(255, 255, 255, 0.74), rgba(236, 247, 255, 0.42)),
@@ -245,6 +244,14 @@ button {
   pointer-events: none;
 }
 
+.quest-ribbon.is-portal-ready {
+  border-color: color-mix(in srgb, var(--target-color) 78%, white);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 4px color-mix(in srgb, var(--target-color) 18%, transparent),
+    0 18px 46px color-mix(in srgb, var(--target-color) 26%, transparent);
+}
+
 .quest-progress {
   display: inline-grid;
   place-items: center;
@@ -310,6 +317,22 @@ button {
   text-transform: uppercase;
 }
 
+.planet-counter .memory-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #4b5270;
+  background: rgba(255, 255, 255, 0.52);
+  text-transform: none;
+}
+
+.planet-counter .memory-count i {
+  color: var(--portal);
+}
+
 .target-pointer {
   --target-color: #ffd36f;
   position: absolute;
@@ -337,6 +360,173 @@ button {
   border: 2px solid color-mix(in srgb, var(--target-color) 55%, transparent);
   border-radius: 50%;
   content: "";
+}
+
+.target-pointer.target-portal {
+  color: #ffffff;
+  background:
+    radial-gradient(circle at 35% 26%, rgba(255, 255, 255, 0.98), transparent 22%),
+    linear-gradient(145deg, color-mix(in srgb, var(--target-color) 76%, white), #aa94ff);
+  animation: portal-pointer-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes portal-pointer-pulse {
+  0%, 100% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--target-color) 22%, transparent), 0 12px 28px rgba(78, 93, 135, 0.22); }
+  50% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--target-color) 10%, transparent), 0 15px 36px rgba(78, 93, 135, 0.28); }
+}
+
+.ritual-card,
+.onboarding-hint {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+.ritual-card {
+  --ritual-color: #ffd36f;
+  --ritual-timing: 0deg;
+  bottom: calc(env(safe-area-inset-bottom) + 180px);
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "icon copy progress"
+    "icon copy hint";
+  align-items: center;
+  gap: 4px 10px;
+  width: min(560px, calc(100% - 24px));
+  min-height: 68px;
+  padding: 9px 11px;
+  border: 1px solid color-mix(in srgb, var(--ritual-color) 68%, white);
+  border-radius: 20px 20px 12px 20px;
+  color: #303958;
+  background:
+    linear-gradient(110deg, rgba(255, 255, 255, 0.88), rgba(246, 250, 255, 0.66)),
+    color-mix(in srgb, var(--ritual-color) 18%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 16px 42px rgba(65, 92, 144, 0.2),
+    0 0 0 4px color-mix(in srgb, var(--ritual-color) 11%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  animation: ritual-arrive 280ms cubic-bezier(0.2, 0.9, 0.25, 1.2) both;
+}
+
+.ritual-card.ritual-bell {
+  background:
+    linear-gradient(110deg, rgba(255, 255, 255, 0.9), rgba(246, 250, 255, 0.64)),
+    conic-gradient(from -90deg, var(--ritual-color) var(--ritual-timing), transparent 0);
+}
+
+.ritual-card.is-beat-ready {
+  border-color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 0 0 5px color-mix(in srgb, var(--ritual-color) 34%, transparent),
+    0 18px 48px color-mix(in srgb, var(--ritual-color) 24%, transparent);
+}
+
+@keyframes ritual-arrive {
+  from { opacity: 0; transform: translate(-50%, 12px) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+.ritual-icon {
+  grid-area: icon;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  border-radius: 50% 50% 42% 58%;
+  color: #ffffff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--ritual-color) 82%, white), #8f9cf3);
+  box-shadow: 0 8px 18px color-mix(in srgb, var(--ritual-color) 22%, transparent);
+}
+
+.ritual-copy {
+  grid-area: copy;
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.ritual-copy strong,
+.ritual-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ritual-copy strong {
+  font-size: 0.86rem;
+}
+
+.ritual-copy span {
+  color: #5c6684;
+  font-size: 0.76rem;
+  font-weight: 760;
+}
+
+.ritual-progress {
+  grid-area: progress;
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.ritual-progress span {
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, var(--ritual-color) 64%, #ffffff);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.ritual-progress span.is-filled {
+  background: var(--ritual-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ritual-color) 18%, transparent);
+}
+
+.desktop-action-hint {
+  grid-area: hint;
+  justify-self: end;
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  color: #ffffff;
+  background: #6579e6;
+  font-size: 0.66rem;
+  font-weight: 950;
+  text-align: center;
+}
+
+.onboarding-hint {
+  bottom: calc(env(safe-area-inset-bottom) + 180px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: 999px;
+  color: #3c4668;
+  background: rgba(255, 255, 255, 0.74);
+  box-shadow: 0 14px 34px rgba(72, 104, 151, 0.18);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  font-size: 0.78rem;
+  font-weight: 850;
+}
+
+.onboarding-hint i {
+  color: var(--portal);
+}
+
+.desktop-copy {
+  display: none;
 }
 
 .target-pointer.is-edge::before {
@@ -370,6 +560,10 @@ button {
 }
 
 .action-pad {
+  --boost-progress: 360deg;
+  position: relative;
+  flex-direction: column;
+  gap: 3px;
   width: 74px;
   height: 74px;
   border: 1px solid rgba(255, 255, 255, 0.74);
@@ -380,6 +574,25 @@ button {
     linear-gradient(145deg, #ff9fbc, #7bcdf9 58%, #ad96ff);
   box-shadow: 0 16px 42px rgba(80, 97, 140, 0.2);
   font-size: 1.4rem;
+  isolation: isolate;
+  overflow: visible;
+}
+
+.action-pad::before {
+  position: absolute;
+  z-index: -1;
+  inset: -6px;
+  border-radius: inherit;
+  background: conic-gradient(#fff7bd var(--boost-progress), rgba(255, 255, 255, 0.2) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 0);
+  content: "";
+}
+
+.action-pad span {
+  font-size: 0.57rem;
+  font-weight: 950;
+  letter-spacing: 0.08em;
 }
 
 .action-pad.is-boosting {
@@ -392,7 +605,8 @@ button {
 }
 
 .action-pad.is-cooling {
-  opacity: 0.62;
+  filter: saturate(0.72);
+  opacity: 0.76;
 }
 
 .modal-backdrop {
@@ -435,6 +649,14 @@ button {
   color: #28324f;
   font-size: 1.15rem;
   line-height: 1.2;
+}
+
+.modal-description {
+  margin: -4px 0 12px;
+  color: #5f6885;
+  font-size: 0.8rem;
+  font-weight: 720;
+  line-height: 1.4;
 }
 
 .code-output,
@@ -488,7 +710,7 @@ button {
 
 .pause-stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
@@ -504,28 +726,79 @@ button {
   text-align: center;
 }
 
+.constellation-journal {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 14px;
+  background:
+    radial-gradient(circle at 72% 18%, rgba(186, 169, 255, 0.22), transparent 36%),
+    rgba(255, 255, 255, 0.34);
+}
+
+.journal-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #38415f;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.journal-heading i {
+  color: #a088f2;
+}
+
+.journal-heading small {
+  color: #69718c;
+  font-size: 0.68rem;
+}
+
+.journal-nodes {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 5px;
+  margin-top: 10px;
+}
+
+.journal-nodes::before {
+  position: absolute;
+  z-index: 0;
+  left: 5%;
+  right: 5%;
+  top: 50%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(137, 128, 203, 0.34), transparent);
+  content: "";
+}
+
+.journal-nodes span {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 50%;
+  color: rgba(100, 108, 137, 0.36);
+  background: rgba(255, 255, 255, 0.48);
+  font-size: 0.66rem;
+}
+
+.journal-nodes span.is-discovered {
+  color: #ffffff;
+  background: linear-gradient(145deg, #82d9ed, #a48cf4 58%, #ffabc5);
+  box-shadow: 0 5px 14px rgba(91, 105, 171, 0.22);
+}
+
 .status-line {
   min-height: 20px;
   margin: 9px 0 0;
   color: #59617e;
   font-size: 0.82rem;
   font-weight: 800;
-}
-
-.diagnostics {
-  position: absolute;
-  z-index: 2;
-  right: calc(env(safe-area-inset-right) + 10px);
-  bottom: calc(env(safe-area-inset-bottom) + 8px);
-  display: none;
-  min-height: 24px;
-  align-items: center;
-  padding: 0 8px;
-  border-radius: 8px;
-  color: #56607a;
-  font-size: 0.72rem;
-  font-weight: 800;
-  pointer-events: none;
 }
 
 @media (min-width: 760px) {
@@ -559,18 +832,35 @@ button {
     transform: translateX(-50%);
   }
 
-  .diagnostics {
-    display: inline-flex;
+  .ritual-card {
+    bottom: 84px;
   }
+
+  .onboarding-hint {
+    bottom: 88px;
+  }
+
 }
 
 @media (min-width: 760px) and (hover: hover) and (pointer: fine) {
+  .desktop-copy {
+    display: inline;
+  }
+
+  .mobile-copy {
+    display: none;
+  }
+
   .touch-controls {
     display: none;
   }
 }
 
 @media (max-height: 620px) {
+  .app-shell {
+    min-height: 0;
+  }
+
   .quest-ribbon {
     bottom: calc(env(safe-area-inset-bottom) + 94px);
   }
@@ -578,5 +868,24 @@ button {
   .action-pad {
     width: 66px;
     height: 66px;
+  }
+
+  .ritual-card,
+  .onboarding-hint {
+    bottom: calc(env(safe-area-inset-bottom) + 150px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .target-pointer.target-portal,
+  .ritual-card {
+    animation: none;
+  }
+
+  .quest-dot,
+  .hud-button,
+  .hud-icon,
+  .action-pad {
+    transition: none;
   }
 }
