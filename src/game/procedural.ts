@@ -1,4 +1,12 @@
-import { PlanetArchetype, PlanetConfig, PlanetPalette, QUEST_COUNT, QuestConfig, QuestKind } from './types';
+import {
+  PLANET_ARCHETYPES,
+  PlanetArchetype,
+  PlanetConfig,
+  PlanetPalette,
+  QUEST_COUNT,
+  QuestConfig,
+  QuestKind,
+} from './types';
 import { SaveState } from './types';
 
 export function hashString(value: string): number {
@@ -20,8 +28,6 @@ export function createRng(seed: number): () => number {
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-const archetypes: PlanetArchetype[] = ['garden', 'ocean', 'ringed', 'forest', 'mechanical', 'civilized', 'rock', 'crystal'];
 
 const palettes: Record<PlanetArchetype, PlanetPalette> = {
   garden: {
@@ -142,21 +148,74 @@ const nameEnds: Record<PlanetArchetype, string[]> = {
   crystal: ['Prism', 'Quartz', 'Aurora', 'Glint'],
 };
 
-const questTemplates: Array<{
+type QuestTemplate = {
   kind: QuestKind;
   title: string;
   icon: string;
-}> = [
-  { kind: 'sprout', title: 'Greet the cloud flower', icon: 'fa-seedling' },
-  { kind: 'crystal', title: 'Polish the glass crystal', icon: 'fa-gem' },
-  { kind: 'star', title: 'Gather star pollen', icon: 'fa-star' },
-  { kind: 'bell', title: 'Tune the tiny bell', icon: 'fa-bell' },
-  { kind: 'lantern', title: 'Wake the moon lantern', icon: 'fa-fire-flame-curved' },
-];
+};
+
+const questPools: Record<PlanetArchetype, QuestTemplate[]> = {
+  garden: [
+    { kind: 'sprout', title: 'Greet the cloud flower', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the dew crystal', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather sunlit pollen', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the petal bell', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the moon lantern', icon: 'fa-fire-flame-curved' },
+  ],
+  ocean: [
+    { kind: 'sprout', title: 'Greet the tide blossom', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the sleeping pearl', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather three foam-stars', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the conch chime', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the deep-sea lantern', icon: 'fa-fire-flame-curved' },
+  ],
+  ringed: [
+    { kind: 'sprout', title: 'Greet the halo clover', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the orbit prism', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather comet pollen', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the gravity bell', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the eclipse lantern', icon: 'fa-fire-flame-curved' },
+  ],
+  forest: [
+    { kind: 'sprout', title: 'Greet the moss sprite', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the amber heart', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather firefly pollen', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the hollow-oak bell', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the acorn lantern', icon: 'fa-fire-flame-curved' },
+  ],
+  mechanical: [
+    { kind: 'sprout', title: 'Reboot the garden drone', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Calibrate the glass capacitor', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather stray charge-stars', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the copper relay', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the beacon heart', icon: 'fa-fire-flame-curved' },
+  ],
+  civilized: [
+    { kind: 'sprout', title: 'Greet the plaza bloom', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the fountain jewel', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather festival starlight', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the town chime', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the harbor lantern', icon: 'fa-fire-flame-curved' },
+  ],
+  rock: [
+    { kind: 'sprout', title: 'Greet the canyon bloom', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the sunstone', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather meteor pollen', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the fossil bell', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the ember lantern', icon: 'fa-fire-flame-curved' },
+  ],
+  crystal: [
+    { kind: 'sprout', title: 'Greet the prism flower', icon: 'fa-seedling' },
+    { kind: 'crystal', title: 'Polish the aurora heart', icon: 'fa-gem' },
+    { kind: 'star', title: 'Gather refracted starlight', icon: 'fa-star' },
+    { kind: 'bell', title: 'Tune the singing geode', icon: 'fa-bell' },
+    { kind: 'lantern', title: 'Wake the mirror lantern', icon: 'fa-fire-flame-curved' },
+  ],
+};
 
 export function buildPlanetConfig(save: SaveState): PlanetConfig {
   const rng = createRng(save.seed + save.planetNumber * 8191);
-  const archetype = save.planetNumber === 1 ? 'garden' : archetypes[Math.floor(rng() * archetypes.length)];
+  const archetype = chooseArchetype(save, rng);
   const palette = palettes[archetype];
   const name =
     save.planetNumber === 1
@@ -167,9 +226,10 @@ export function buildPlanetConfig(save: SaveState): PlanetConfig {
 
   const normals = createQuestNormals(rng);
   const questColors = [palette.flower, palette.crystal, palette.accent, '#9de9ff', '#ffb58d'];
+  const templates = shuffle([...questPools[archetype]], rng);
 
   const quests: QuestConfig[] = Array.from({ length: QUEST_COUNT }, (_, index) => {
-    const template = questTemplates[(index + save.planetNumber - 1) % questTemplates.length];
+    const template = templates[index];
     return {
       index,
       id: `p${save.planetNumber}-q${index}`,
@@ -205,6 +265,24 @@ export function buildPlanetConfig(save: SaveState): PlanetConfig {
       hasCivilization: archetype === 'civilized' || archetype === 'mechanical' || rng() > 0.9,
     },
   };
+}
+
+function chooseArchetype(save: SaveState, rng: () => number): PlanetArchetype {
+  if (save.planetNumber === 1) return 'garden';
+  const withoutPrevious = PLANET_ARCHETYPES.filter((candidate) => candidate !== save.previousArchetype);
+  const unseen = withoutPrevious.filter(
+    (candidate) => (save.discoveredArchetypes & (1 << PLANET_ARCHETYPES.indexOf(candidate))) === 0,
+  );
+  const candidates = unseen.length > 0 ? unseen : withoutPrevious;
+  return candidates[Math.floor(rng() * candidates.length)] ?? 'garden';
+}
+
+function shuffle<T>(values: T[], rng: () => number): T[] {
+  for (let index = values.length - 1; index > 0; index -= 1) {
+    const target = Math.floor(rng() * (index + 1));
+    [values[index], values[target]] = [values[target], values[index]];
+  }
+  return values;
 }
 
 export function terrainHeight(normal: { x: number; y: number; z: number }, seed: number): number {

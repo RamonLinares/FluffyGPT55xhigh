@@ -1,18 +1,20 @@
 import * as THREE from 'three';
 import { SoftAudio } from './audio';
 import { buildPlanetConfig, createRng, terrainHeight } from './procedural';
+import { getRitualDefinition, getRitualPrompt } from './rituals';
 import {
   ALL_QUESTS_MASK,
   GameCallbacks,
   GameSnapshot,
   PlanetConfig,
   QuestConfig,
+  QuestKind,
   SaveState,
 } from './types';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const FORWARD = new THREE.Vector3(0, 0, 1);
-const QUEST_TRIGGER_ANGLE = 0.12;
+const QUEST_TRIGGER_ANGLE = 0.15;
 const JUMP_GRAVITY = 7.8;
 const JUMP_IMPULSE = 4.1;
 const BOOST_DURATION = 0.58;
@@ -20,6 +22,8 @@ const BOOST_COOLDOWN = 1.35;
 const BOOST_SPEED_BONUS = 1.45;
 const MOVE_SPEED = 4.4;
 const CAMERA_YAW_SPEED = 0.006;
+const PORTAL_TRIGGER_ANGLE = 0.155;
+const BELL_BEAT_SECONDS = 1.12;
 
 type BiomeMaterials = {
   stoneMaterial: THREE.Material;
@@ -30,6 +34,24 @@ type BiomeMaterials = {
   grassLightMaterial: THREE.Material;
   waterMaterial: THREE.Material;
   crystalMaterial: THREE.Material;
+};
+
+type RitualMote = {
+  root: THREE.Group;
+  normal: THREE.Vector3;
+  collected: boolean;
+};
+
+type RitualState = {
+  questIndex: number;
+  kind: QuestKind;
+  progress: number;
+  required: number;
+  timer: number;
+  actionCooldown: number;
+  beatReady: boolean;
+  lastJumpCount: number;
+  motes: RitualMote[];
 };
 
 export class PlanetGame {
@@ -51,9 +73,13 @@ export class PlanetGame {
   private playerPaws: THREE.Object3D[] = [];
   private playerFaceParts: THREE.Object3D[] = [];
   private portal = new THREE.Group();
+  private memorySeed: THREE.Group | null = null;
+  private memorySeedLoading = false;
+  private memorySeedLoadToken = 0;
   private questGroups = new Map<number, THREE.Group>();
   private questNormals = new Map<number, THREE.Vector3>();
-  private completionTimers = new Map<number, number>();
+  private activeRitual: RitualState | null = null;
+  private completedQuestMaterial = this.createCompletedMaterial();
   private keyState = new Set<string>();
   private touchMove = new THREE.Vector2();
   private touchMoveActive = false;
@@ -78,7 +104,12 @@ export class PlanetGame {
   private boostCooldown = 0;
   private boostTrailTimer = 0;
   private actionQueued = false;
+  private portalActionQueued = false;
   private nearQuestIndex: number | null = null;
+  private portalNear = false;
+  private hasMoved = false;
+  private activeMessage = '';
+  private activeMessageTimer = 0;
   private paused = false;
   private transporting = false;
   private transportFired = false;
@@ -89,6 +120,8 @@ export class PlanetGame {
   private fps = 60;
   private frameHandle = 0;
   private disposed = false;
+  private readonly renderGameToTextHook = (): string => JSON.stringify(this.getTextState());
+  private readonly advanceTimeHook = (milliseconds: number): void => this.advanceTime(milliseconds);
 
   constructor(container: HTMLElement, callbacks: GameCallbacks) {
     this.container = container;
@@ -96,7 +129,7 @@ export class PlanetGame {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.16;
+    this.renderer.toneMappingExposure = 0.98;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setClearColor(0xffffff, 0);
@@ -125,8 +158,16 @@ export class PlanetGame {
     this.transportFired = false;
     this.transportTimer = 0;
     this.actionQueued = false;
+    this.portalActionQueued = false;
     this.nearQuestIndex = null;
-    this.completionTimers.clear();
+    this.portalNear = false;
+    this.hasMoved = false;
+    this.activeMessage = 'A new tiny world is blooming.';
+    this.activeMessageTimer = 2.8;
+    this.activeRitual = null;
+    this.memorySeed = null;
+    this.memorySeedLoading = false;
+    this.memorySeedLoadToken += 1;
     this.touchMove.set(0, 0);
     this.touchMoveActive = false;
     this.lookPointerId = null;
@@ -147,6 +188,7 @@ export class PlanetGame {
     this.boostCooldown = 0;
     this.boostTrailTimer = 0;
     this.disposeObject(this.planetRoot);
+    this.completedQuestMaterial = this.createCompletedMaterial();
     this.planetRoot = new THREE.Group();
     this.questGroups.clear();
     this.questNormals.clear();
@@ -177,10 +219,11 @@ export class PlanetGame {
     this.questGroups.forEach((group, index) => {
       const complete = (save.completedMask & (1 << index)) !== 0;
       group.userData.complete = complete;
+      group.userData.completing = complete;
       group.visible = true;
       group.traverse((child) => {
         if (child instanceof THREE.Mesh) {
-          child.material = complete ? this.createCompletedMaterial() : child.userData.baseMaterial ?? child.material;
+          child.material = complete ? this.completedQuestMaterial : child.userData.baseMaterial ?? child.material;
         }
       });
     });
@@ -190,6 +233,7 @@ export class PlanetGame {
 
   setPaused(paused: boolean): void {
     this.paused = paused;
+    this.audio.setPaused(paused);
   }
 
   setMuted(muted: boolean): void {
@@ -203,6 +247,16 @@ export class PlanetGame {
 
   triggerAction(): void {
     void this.audio.unlock();
+    if (this.transporting) return;
+    if (this.save && (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK) {
+      if (this.portalNear) {
+        this.portalActionQueued = true;
+        this.audio.playUi();
+      } else {
+        this.showMessage('The Memory Gate is calling from across the planet.', 2.2);
+      }
+      return;
+    }
     if (this.nearQuestIndex !== null) {
       this.actionQueued = true;
       this.audio.playUi();
@@ -234,6 +288,7 @@ export class PlanetGame {
 
   dispose(): void {
     this.disposed = true;
+    this.memorySeedLoadToken += 1;
     window.cancelAnimationFrame(this.frameHandle);
     window.removeEventListener('resize', this.resize);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -245,6 +300,14 @@ export class PlanetGame {
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
     this.renderer.domElement.removeEventListener('pointercancel', this.onPointerUp);
     this.renderer.domElement.removeEventListener('lostpointercapture', this.onPointerUp);
+    const gameWindow = window as typeof window & {
+      render_game_to_text?: () => string;
+      advanceTime?: (milliseconds: number) => void;
+      __THREE_GAME_DIAGNOSTICS__?: unknown;
+    };
+    if (gameWindow.render_game_to_text === this.renderGameToTextHook) delete gameWindow.render_game_to_text;
+    if (gameWindow.advanceTime === this.advanceTimeHook) delete gameWindow.advanceTime;
+    delete gameWindow.__THREE_GAME_DIAGNOSTICS__;
     this.disposeObject(this.scene);
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -273,6 +336,16 @@ export class PlanetGame {
       facingCameraDot: this.playerFacing.dot(cameraFacing),
       nearQuestIndex: this.nearQuestIndex,
       nextQuestIndex: this.getNextQuestIndex(),
+      questNormals: Array.from(this.questNormals.entries()).map(([index, normal]) => ({ index, normal: normal.toArray() })),
+      portalNormal: this.config?.portalNormal ?? null,
+      ritual: this.getRitualSnapshot(),
+      ritualMotes: this.activeRitual?.motes.map((mote, index) => ({ index, normal: mote.normal.toArray(), collected: mote.collected })) ?? [],
+      portalReady: Boolean(this.save && (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK),
+      portalNear: this.portalNear,
+      hasMoved: this.hasMoved,
+      activeMessage: this.activeMessage,
+      memorySeedLoaded: Boolean(this.memorySeed),
+      memorySeedFallback: Boolean(this.memorySeed?.userData.assetFallback),
       jumpHeight: this.jumpHeight,
       jumpVelocity: this.jumpVelocity,
       jumpCount: this.jumpCount,
@@ -284,6 +357,18 @@ export class PlanetGame {
         cameraYaw: this.cameraYaw,
       },
     };
+  }
+
+  advanceTime(milliseconds: number): void {
+    if (this.disposed || !this.config || !this.save) return;
+    const clamped = THREE.MathUtils.clamp(Number(milliseconds) || 0, 0, 5000);
+    const steps = Math.max(1, Math.round(clamped / (1000 / 60)));
+    const delta = clamped > 0 ? clamped / steps / 1000 : 1 / 60;
+    if (!this.paused) {
+      for (let step = 0; step < steps; step += 1) this.update(delta);
+    }
+    this.renderer.render(this.scene, this.camera);
+    this.emitSnapshot();
   }
 
   private tick = (): void => {
@@ -313,6 +398,7 @@ export class PlanetGame {
     this.updateBoost(delta);
     this.updateCamera(delta);
     this.updateParticles(delta);
+    this.updateMessages(delta);
   }
 
   private updateMovement(delta: number): void {
@@ -355,6 +441,7 @@ export class PlanetGame {
     );
     this.playerIsMoving = this.moveSpeed > 0.035;
     if (!this.playerIsMoving || !desiredMove) return;
+    this.hasMoved = true;
 
     const standRadius = this.getStandRadius(this.playerNormal);
     const angle = (this.moveSpeed * delta) / Math.max(standRadius, 0.001);
@@ -376,6 +463,7 @@ export class PlanetGame {
     if (this.jumpHeight <= 0) {
       this.jumpHeight = 0;
       this.jumpVelocity = 0;
+      this.audio.playLand();
     }
   }
 
@@ -510,31 +598,40 @@ export class PlanetGame {
     });
 
     this.nearQuestIndex = closestAngle < QUEST_TRIGGER_ANGLE ? closestIndex : null;
-    if (this.nearQuestIndex !== null) {
-      const previous = this.completionTimers.get(this.nearQuestIndex) ?? 0;
-      const next = previous + delta;
-      this.completionTimers.set(this.nearQuestIndex, next);
-      if (next > 0.58 || this.actionQueued) {
-        this.completeQuest(this.nearQuestIndex);
-      }
+    if (this.actionQueued && this.nearQuestIndex !== null) {
+      this.handleRitualAction(this.nearQuestIndex);
     }
     this.actionQueued = false;
+    this.updateRitual(delta);
 
     const time = performance.now() * 0.001;
     this.questGroups.forEach((group, index) => {
       const complete = (this.save!.completedMask & (1 << index)) !== 0;
       const near = this.nearQuestIndex === index;
       const target = nextQuestIndex === index && !complete;
-      const scale = complete
+      const ritual = this.activeRitual?.questIndex === index ? this.activeRitual : null;
+      const pulse = Math.max(0, Number(group.userData.ritualPulse ?? 0) - delta * 2.7);
+      group.userData.ritualPulse = pulse;
+      const scale = (complete
         ? 0.72
         : near
           ? 1.22 + Math.sin(time * 7) * 0.04
           : target
             ? 1.16 + Math.sin(time * 4.2) * 0.045
-            : 1 + Math.sin(time * 2 + index) * 0.035;
-      group.scale.lerp(new THREE.Vector3(scale, scale, scale), 0.16);
+            : 1 + Math.sin(time * 2 + index) * 0.035) + pulse * 0.14;
+      const nextScale = THREE.MathUtils.lerp(group.scale.x, scale, 0.16);
+      group.scale.setScalar(nextScale);
       group.rotation.y += delta * (near || target ? 2.1 : 0.55);
       group.traverse((child) => {
+        if (child.userData.ritualAnimated) {
+          const offset = Number(child.userData.ritualOffset ?? 0);
+          child.rotation.y += delta * (ritual ? 2.8 : 0.45);
+          child.position.y = Number(child.userData.baseY ?? child.position.y) + Math.sin(time * 3.4 + offset) * 0.025;
+        }
+        if (child.userData.beatHalo && ritual?.kind === 'bell') {
+          const beatScale = 1.5 - ((ritual.timer % BELL_BEAT_SECONDS) / BELL_BEAT_SECONDS) * 0.52;
+          child.scale.setScalar(ritual.beatReady ? beatScale * 1.08 : beatScale);
+        }
         if (!child.userData.targetCue) return;
         const marker = Boolean(child.userData.targetMarker);
         const targetOnly = Boolean(child.userData.targetOnly);
@@ -560,16 +657,188 @@ export class PlanetGame {
     });
   }
 
+  private handleRitualAction(index: number): void {
+    if (!this.config || !this.save) return;
+    if ((this.save.completedMask & (1 << index)) !== 0) return;
+    if (this.activeRitual && this.activeRitual.questIndex !== index) {
+      this.showMessage('Finish the ritual already glowing in your paws.', 1.8);
+      return;
+    }
+
+    const quest = this.config.quests[index];
+    if (!this.activeRitual) {
+      const definition = getRitualDefinition(quest.kind);
+      this.activeRitual = {
+        questIndex: index,
+        kind: quest.kind,
+        progress: 0,
+        required: definition.required,
+        timer: 0,
+        actionCooldown: 0,
+        beatReady: false,
+        lastJumpCount: this.jumpCount,
+        motes: [],
+      };
+      const group = this.questGroups.get(index);
+      if (group) {
+        group.userData.ritualActive = true;
+        group.userData.ritualPulse = 1;
+      }
+      this.showMessage(definition.startPrompt, 2.1);
+      if (quest.kind === 'star') {
+        this.activeRitual.motes = this.spawnRitualMotes(index);
+        this.audio.playRitual('star', 1);
+      } else if (quest.kind === 'crystal') {
+        this.advanceRitualStep();
+      } else {
+        this.audio.playRitual(quest.kind, 1);
+      }
+      return;
+    }
+
+    const ritual = this.activeRitual;
+    if (ritual.actionCooldown > 0) return;
+    if (ritual.kind === 'crystal') {
+      this.advanceRitualStep();
+    } else if (ritual.kind === 'bell') {
+      if (ritual.beatReady) {
+        ritual.timer = 0;
+        ritual.beatReady = false;
+        this.advanceRitualStep();
+      } else {
+        ritual.actionCooldown = 0.18;
+        this.audio.playRitual('bell', ritual.progress + 1, false);
+        this.showMessage('Listen… tap as the halo closes.', 1.2);
+      }
+    } else if (ritual.kind === 'star') {
+      this.showMessage('The loose motes are sparkling nearby.', 1.4);
+    } else if (ritual.kind === 'lantern') {
+      this.showMessage('Double-tap or press Space to lift the light.', 1.4);
+    }
+  }
+
+  private updateRitual(delta: number): void {
+    const ritual = this.activeRitual;
+    if (!ritual) return;
+    ritual.timer += delta;
+    ritual.actionCooldown = Math.max(0, ritual.actionCooldown - delta);
+
+    if (ritual.kind === 'sprout' && ritual.timer > 1.2) {
+      ritual.progress = 1;
+      this.completeQuest(ritual.questIndex);
+      return;
+    }
+
+    if (ritual.kind === 'bell') {
+      const phase = (ritual.timer % BELL_BEAT_SECONDS) / BELL_BEAT_SECONDS;
+      ritual.beatReady = phase >= 0.56 && phase <= 0.9;
+    }
+
+    if (ritual.kind === 'lantern' && this.nearQuestIndex === ritual.questIndex && this.jumpCount > ritual.lastJumpCount) {
+      ritual.lastJumpCount = this.jumpCount;
+      this.advanceRitualStep();
+      return;
+    }
+
+    if (ritual.kind === 'star') {
+      for (const mote of ritual.motes) {
+        if (mote.collected || mote.normal.angleTo(this.playerNormal) > 0.058) continue;
+        mote.collected = true;
+        ritual.progress += 1;
+        this.audio.playMote(ritual.progress);
+        this.spawnBurst(mote.root.position, ritual.questIndex);
+        mote.root.visible = false;
+        if (ritual.progress >= ritual.required) {
+          this.completeQuest(ritual.questIndex);
+          return;
+        }
+      }
+    }
+  }
+
+  private advanceRitualStep(): void {
+    const ritual = this.activeRitual;
+    if (!ritual) return;
+    ritual.progress = Math.min(ritual.required, ritual.progress + 1);
+    ritual.actionCooldown = 0.22;
+    this.questGroups.get(ritual.questIndex)!.userData.ritualPulse = 1;
+    this.audio.playRitual(ritual.kind, ritual.progress);
+    if (ritual.progress >= ritual.required) {
+      this.completeQuest(ritual.questIndex);
+    }
+  }
+
   private completeQuest(index: number): void {
-    if (!this.save || (this.save.completedMask & (1 << index)) !== 0) return;
+    if (!this.save || !this.config || (this.save.completedMask & (1 << index)) !== 0) return;
+    const group = this.questGroups.get(index);
+    if (group?.userData.completing) return;
+    if (group) {
+      group.userData.completing = true;
+      group.userData.ritualActive = false;
+      group.userData.ritualPulse = 1;
+    }
+    const definition = getRitualDefinition(this.config.quests[index].kind);
+    this.disposeRitualMotes();
+    this.activeRitual = null;
     this.callbacks.onQuestComplete(index);
-    this.spawnBurst(this.questGroups.get(index)?.position ?? this.player.position, index);
+    this.spawnBurst(group?.position ?? this.player.position, index);
     this.audio.playQuest();
+    this.showMessage(definition.completeMessage, 2.8);
+  }
+
+  private spawnRitualMotes(index: number): RitualMote[] {
+    if (!this.config) return [];
+    const quest = this.config.quests[index];
+    const origin = new THREE.Vector3(...quest.normal).normalize();
+    const tangent = new THREE.Vector3().crossVectors(origin, UP);
+    if (tangent.lengthSq() < 0.001) tangent.crossVectors(origin, FORWARD);
+    tangent.normalize();
+    const bitangent = new THREE.Vector3().crossVectors(origin, tangent).normalize();
+    const material = new THREE.MeshPhysicalMaterial({
+      color: quest.color,
+      roughness: 0.18,
+      clearcoat: 0.75,
+      emissive: quest.color,
+      emissiveIntensity: 0.42,
+    });
+    const ringMaterial = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    return [0, 1, 2].map((moteIndex) => {
+      const theta = moteIndex * (Math.PI * 2) / 3 + 0.35;
+      const radius = 0.08 + moteIndex * 0.026;
+      const normal = origin
+        .clone()
+        .multiplyScalar(Math.cos(radius))
+        .addScaledVector(tangent, Math.sin(radius) * Math.cos(theta))
+        .addScaledVector(bitangent, Math.sin(radius) * Math.sin(theta))
+        .normalize();
+      const root = new THREE.Group();
+      root.name = `ritualMote-${index}-${moteIndex}`;
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.13, 1), material.clone());
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.018, 8, 28), ringMaterial.clone());
+      ring.rotation.x = Math.PI / 2;
+      core.castShadow = true;
+      root.add(core, ring);
+      this.placeOnPlanet(root, normal, this.getStandRadius(normal) + 0.32 + moteIndex * 0.04);
+      root.userData.floaty = 0.65 + moteIndex * 0.12;
+      this.planetRoot.add(root);
+      return { root, normal, collected: false };
+    });
+  }
+
+  private disposeRitualMotes(): void {
+    this.activeRitual?.motes.forEach((mote) => this.disposeObject(mote.root));
   }
 
   private updatePortal(delta: number): void {
     if (!this.save || !this.config) return;
     const complete = (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK;
+    const portalNormal = new THREE.Vector3(...this.config.portalNormal).normalize();
+    this.portalNear = complete && portalNormal.angleTo(this.playerNormal) < PORTAL_TRIGGER_ANGLE;
     this.portal.visible = true;
     this.setPortalActive(complete || this.transporting);
     const time = performance.now() * 0.001;
@@ -580,16 +849,31 @@ export class PlanetGame {
         child.scale.setScalar(pulse);
       }
     });
-    if (!complete) return;
+    if (complete && !this.memorySeed && !this.memorySeedLoading) {
+      this.attachMemorySeedAsset(this.portal);
+    }
+    if (this.memorySeed) {
+      this.memorySeed.visible = complete || this.transporting;
+      this.memorySeed.rotation.y += delta * (this.transporting ? 3.2 : 1.3);
+      this.memorySeed.position.y = 0.76 + Math.sin(time * 2.7) * 0.055;
+    }
+    if (!complete) {
+      this.portalNear = false;
+      this.portalActionQueued = false;
+      return;
+    }
 
-    if (!this.transporting) {
+    if (this.portalActionQueued && this.portalNear && !this.transporting) {
       this.transporting = true;
       this.transportTimer = 0;
       this.audio.playPortal();
+      this.showMessage('Memory Seed gathered — carrying this world onward.', 3.2);
     }
+    this.portalActionQueued = false;
 
+    if (!this.transporting) return;
     this.transportTimer += delta;
-    if (this.transportTimer > 2.35 && !this.transportFired) {
+    if (this.transportTimer > 2.65 && !this.transportFired) {
       this.transportFired = true;
       this.callbacks.onTransport();
     }
@@ -631,11 +915,17 @@ export class PlanetGame {
     });
   }
 
+  private updateMessages(delta: number): void {
+    if (this.activeMessageTimer <= 0) return;
+    this.activeMessageTimer = Math.max(0, this.activeMessageTimer - delta);
+    if (this.activeMessageTimer === 0) this.activeMessage = '';
+  }
+
   private createLights(): void {
-    const hemi = new THREE.HemisphereLight(0xf8fdff, 0xffd6ed, 2.45);
+    const hemi = new THREE.HemisphereLight(0xf8fdff, 0xe8b9cf, 1.55);
     this.scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfffbef, 2.75);
+    const key = new THREE.DirectionalLight(0xfffbef, 2.05);
     key.position.set(4.5, 8.5, 6.4);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
@@ -647,11 +937,11 @@ export class PlanetGame {
     key.shadow.camera.bottom = -14;
     this.scene.add(key);
 
-    const fill = new THREE.DirectionalLight(0xbfeaff, 0.95);
+    const fill = new THREE.DirectionalLight(0xbfeaff, 0.68);
     fill.position.set(-5, 4, 5);
     this.scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xffd6fb, 1.25);
+    const rim = new THREE.DirectionalLight(0xffd6fb, 0.92);
     rim.position.set(-6, 3, -4);
     this.scene.add(rim);
   }
@@ -923,22 +1213,21 @@ export class PlanetGame {
 
     const decorationCount =
       config.archetype === 'forest' ? 132 : config.archetype === 'mechanical' ? 84 : config.archetype === 'rock' ? 112 : 102;
-    for (let index = 0; index < decorationCount; index += 1) {
-      const normal = randomNormal(rng);
-      if (!this.canPlaceDecoration(normal, protectedNormals, 0.14)) continue;
-      const kind = rng();
-      const group =
-        kind < 0.44
-          ? this.createGrassTuft(rng, grassGeometry, grassMaterial, grassLightMaterial)
-          : kind < 0.7
-            ? this.createFlowerCluster(rng, stemGeometry, petalGeometry, stemMaterial, flowerMaterials)
-            : kind < 0.88
-              ? this.createPathStone(rng, stoneGeometry, pathMaterial)
-              : this.createCrystalCluster(rng, crystalGeometry, crystalMaterial);
-      this.placeOnPlanet(group, normal, config.radius + terrainHeight(normal, config.seed) + 0.04);
-      group.userData.floaty = rng() * 0.05;
-      this.planetRoot.add(group);
-    }
+    this.createInstancedGroundDetails(
+      config,
+      rng,
+      protectedNormals,
+      decorationCount,
+      { grassGeometry, stoneGeometry, crystalGeometry, stemGeometry, petalGeometry },
+      {
+        grassMaterial,
+        grassLightMaterial,
+        pathMaterial,
+        crystalMaterial,
+        stemMaterial,
+        flowerMaterials,
+      },
+    );
 
     const biomeMaterials = {
       stoneMaterial,
@@ -2007,6 +2296,181 @@ export class PlanetGame {
       .normalize();
   }
 
+  private createInstancedGroundDetails(
+    config: PlanetConfig,
+    rng: () => number,
+    protectedNormals: THREE.Vector3[],
+    count: number,
+    geometries: {
+      grassGeometry: THREE.BufferGeometry;
+      stoneGeometry: THREE.BufferGeometry;
+      crystalGeometry: THREE.BufferGeometry;
+      stemGeometry: THREE.BufferGeometry;
+      petalGeometry: THREE.BufferGeometry;
+    },
+    materials: {
+      grassMaterial: THREE.Material;
+      grassLightMaterial: THREE.Material;
+      pathMaterial: THREE.Material;
+      crystalMaterial: THREE.Material;
+      stemMaterial: THREE.Material;
+      flowerMaterials: THREE.Material[];
+    },
+  ): void {
+    type InstanceBatch = {
+      name: string;
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material;
+      matrices: THREE.Matrix4[];
+    };
+
+    const makeBatch = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material): InstanceBatch => ({
+      name,
+      geometry,
+      material,
+      matrices: [],
+    });
+    const grass = makeBatch('instancedGrass', geometries.grassGeometry, materials.grassMaterial);
+    const grassLight = makeBatch('instancedGrassLight', geometries.grassGeometry, materials.grassLightMaterial);
+    const stones = makeBatch('instancedPathStones', geometries.stoneGeometry, materials.pathMaterial);
+    const crystals = makeBatch('instancedCrystalDetails', geometries.crystalGeometry, materials.crystalMaterial);
+    const stems = makeBatch('instancedFlowerStems', geometries.stemGeometry, materials.stemMaterial);
+    const petals = materials.flowerMaterials.map((material, index) =>
+      makeBatch(`instancedFlowerPetals-${index}`, geometries.petalGeometry, material),
+    );
+    const batches = [grass, grassLight, stones, crystals, stems, ...petals];
+
+    const placement = new THREE.Matrix4();
+    const local = new THREE.Matrix4();
+    const world = new THREE.Matrix4();
+    const position = new THREE.Vector3();
+    const localPosition = new THREE.Vector3();
+    const localScale = new THREE.Vector3();
+    const placementQuaternion = new THREE.Quaternion();
+    const localQuaternion = new THREE.Quaternion();
+    const localEuler = new THREE.Euler();
+    const unitScale = new THREE.Vector3(1, 1, 1);
+
+    const addInstance = (
+      batch: InstanceBatch,
+      localX: number,
+      localY: number,
+      localZ: number,
+      scaleX: number,
+      scaleY: number,
+      scaleZ: number,
+      rotationX = 0,
+      rotationY = 0,
+      rotationZ = 0,
+    ) => {
+      localPosition.set(localX, localY, localZ);
+      localScale.set(scaleX, scaleY, scaleZ);
+      localEuler.set(rotationX, rotationY, rotationZ);
+      localQuaternion.setFromEuler(localEuler);
+      local.compose(localPosition, localQuaternion, localScale);
+      world.multiplyMatrices(placement, local);
+      batch.matrices.push(world.clone());
+    };
+
+    for (let detailIndex = 0; detailIndex < count; detailIndex += 1) {
+      const normal = randomNormal(rng);
+      if (!this.canPlaceDecoration(normal, protectedNormals, 0.14)) continue;
+      position.copy(normal).multiplyScalar(config.radius + terrainHeight(normal, config.seed) + 0.04);
+      placementQuaternion.setFromUnitVectors(UP, normal);
+      placement.compose(position, placementQuaternion, unitScale);
+      const kind = rng();
+
+      if (kind < 0.44) {
+        const blades = 3 + Math.floor(rng() * 4);
+        for (let blade = 0; blade < blades; blade += 1) {
+          const scale = 0.72 + rng() * 0.66;
+          addInstance(
+            rng() > 0.72 ? grassLight : grass,
+            (rng() - 0.5) * 0.28,
+            0.13 + rng() * 0.05,
+            (rng() - 0.5) * 0.28,
+            scale,
+            scale,
+            scale,
+            (rng() - 0.5) * 0.28,
+            rng() * Math.PI,
+            (rng() - 0.5) * 0.86,
+          );
+        }
+      } else if (kind < 0.7) {
+        const flowerCount = 2 + Math.floor(rng() * 3);
+        for (let flower = 0; flower < flowerCount; flower += 1) {
+          const x = (rng() - 0.5) * 0.34;
+          const z = (rng() - 0.5) * 0.34;
+          const height = 0.82 + rng() * 0.58;
+          addInstance(stems, x, 0.11 * height, z, 1, height, 1, 0, 0, (rng() - 0.5) * 0.28);
+          const materialIndex = Math.floor(rng() * petals.length);
+          for (let petal = 0; petal < 5; petal += 1) {
+            const angle = petal * Math.PI * 2 / 5;
+            addInstance(
+              petals[materialIndex],
+              x + Math.cos(angle) * 0.046,
+              0.26 * height,
+              z + Math.sin(angle) * 0.046,
+              1.25,
+              0.45,
+              0.9,
+              0,
+              -angle,
+              0,
+            );
+          }
+          addInstance(petals[1], x, 0.26 * height, z, 0.65, 0.65, 0.65);
+        }
+      } else if (kind < 0.88) {
+        const stoneCount = 1 + Math.floor(rng() * 3);
+        for (let stone = 0; stone < stoneCount; stone += 1) {
+          addInstance(
+            stones,
+            (rng() - 0.5) * 0.3,
+            0.035,
+            (rng() - 0.5) * 0.3,
+            0.75 + rng() * 1.25,
+            0.22 + rng() * 0.16,
+            0.58 + rng() * 0.9,
+            rng() * Math.PI,
+            rng() * Math.PI,
+            rng() * Math.PI,
+          );
+        }
+      } else {
+        const crystalCount = 2 + Math.floor(rng() * 3);
+        for (let crystal = 0; crystal < crystalCount; crystal += 1) {
+          addInstance(
+            crystals,
+            (rng() - 0.5) * 0.3,
+            0.16 + rng() * 0.08,
+            (rng() - 0.5) * 0.3,
+            0.58 + rng() * 0.4,
+            1 + rng() * 1.1,
+            0.58 + rng() * 0.4,
+            0,
+            rng() * Math.PI,
+            0,
+          );
+        }
+      }
+    }
+
+    batches.forEach((batch) => {
+      if (batch.matrices.length === 0) return;
+      const mesh = new THREE.InstancedMesh(batch.geometry, batch.material, batch.matrices.length);
+      mesh.name = batch.name;
+      batch.matrices.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+      mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.computeBoundingSphere();
+      this.planetRoot.add(mesh);
+    });
+  }
+
   private createWaterFeatures(
     config: PlanetConfig,
     rng: () => number,
@@ -2173,7 +2637,7 @@ export class PlanetGame {
       mesh.position.set((rng() - 0.5) * 0.28, 0.13 + rng() * 0.05, (rng() - 0.5) * 0.28);
       mesh.rotation.set((rng() - 0.5) * 0.28, rng() * Math.PI, (rng() - 0.5) * 0.86);
       mesh.scale.setScalar(0.72 + rng() * 0.66);
-      mesh.castShadow = true;
+      mesh.castShadow = false;
       group.add(mesh);
     }
     return group;
@@ -2196,7 +2660,7 @@ export class PlanetGame {
       stem.position.set(x, 0.11 * height, z);
       stem.scale.y = height;
       stem.rotation.z = (rng() - 0.5) * 0.28;
-      stem.castShadow = true;
+      stem.castShadow = false;
       group.add(stem);
 
       const crown = new THREE.Group();
@@ -2207,7 +2671,7 @@ export class PlanetGame {
         const angle = (petal / 5) * Math.PI * 2;
         mesh.position.set(Math.cos(angle) * 0.046, 0, Math.sin(angle) * 0.046);
         mesh.scale.set(1.25, 0.45, 0.9);
-        mesh.castShadow = true;
+        mesh.castShadow = false;
         crown.add(mesh);
       }
       const core = new THREE.Mesh(petalGeometry, flowerMaterials[1]);
@@ -2226,8 +2690,8 @@ export class PlanetGame {
       mesh.position.set((rng() - 0.5) * 0.3, 0.035, (rng() - 0.5) * 0.3);
       mesh.scale.set(0.75 + rng() * 1.25, 0.22 + rng() * 0.16, 0.58 + rng() * 0.9);
       mesh.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
       group.add(mesh);
     }
     return group;
@@ -2241,7 +2705,7 @@ export class PlanetGame {
       mesh.position.set((rng() - 0.5) * 0.3, 0.16 + rng() * 0.08, (rng() - 0.5) * 0.3);
       mesh.scale.set(0.58 + rng() * 0.4, 1 + rng() * 1.1, 0.58 + rng() * 0.4);
       mesh.rotation.y = rng() * Math.PI;
-      mesh.castShadow = true;
+      mesh.castShadow = false;
       group.add(mesh);
     }
     return group;
@@ -2289,6 +2753,8 @@ export class PlanetGame {
     if (!this.config) return;
     const group = new THREE.Group();
     group.name = `quest-${quest.kind}`;
+    group.userData.questKind = quest.kind;
+    group.userData.ritualPulse = 0;
     const material = new THREE.MeshStandardMaterial({
       color: quest.color,
       roughness: 0.35,
@@ -2324,6 +2790,7 @@ export class PlanetGame {
     cueRing.userData.targetCue = true;
     cueRing.userData.targetOnly = true;
     cueRing.userData.baseOpacity = 0.95;
+    cueRing.userData.beatHalo = quest.kind === 'bell';
     cueRing.visible = false;
     group.add(cueRing);
 
@@ -2334,6 +2801,7 @@ export class PlanetGame {
     outerCueRing.userData.targetCue = true;
     outerCueRing.userData.targetOnly = true;
     outerCueRing.userData.baseOpacity = 0.62;
+    outerCueRing.userData.beatHalo = quest.kind === 'bell';
     outerCueRing.visible = false;
     group.add(outerCueRing);
 
@@ -2392,50 +2860,133 @@ export class PlanetGame {
       main.scale.y = 1.35;
       main.castShadow = true;
       main.userData.baseMaterial = material;
+      main.userData.ritualAnimated = true;
+      main.userData.baseY = main.position.y;
       group.add(main);
+      for (let shardIndex = 0; shardIndex < 3; shardIndex += 1) {
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), trim);
+        const angle = shardIndex * (Math.PI * 2) / 3;
+        shard.position.set(Math.cos(angle) * 0.34, 0.26 + shardIndex * 0.055, Math.sin(angle) * 0.34);
+        shard.scale.set(0.72, 1.5, 0.72);
+        shard.userData.baseMaterial = trim;
+        shard.userData.ritualAnimated = true;
+        shard.userData.ritualOffset = shardIndex * 1.7;
+        shard.userData.baseY = shard.position.y;
+        group.add(shard);
+      }
     } else if (quest.kind === 'sprout') {
       for (let index = 0; index < 5; index += 1) {
         const petal = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 10), material);
         petal.position.set(Math.cos(index * 1.256) * 0.18, 0.35, Math.sin(index * 1.256) * 0.18);
         petal.scale.set(0.75, 0.38, 1.2);
         petal.userData.baseMaterial = material;
+        petal.userData.ritualAnimated = true;
+        petal.userData.ritualOffset = index * 0.9;
+        petal.userData.baseY = petal.position.y;
         group.add(petal);
       }
       const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.42, 8), trim);
       stem.position.y = 0.2;
       stem.userData.baseMaterial = trim;
       group.add(stem);
+      const flowerCore = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10), trim);
+      flowerCore.position.y = 0.37;
+      flowerCore.userData.baseMaterial = trim;
+      flowerCore.userData.ritualAnimated = true;
+      flowerCore.userData.baseY = flowerCore.position.y;
+      group.add(flowerCore);
+      [-1, 1].forEach((side) => {
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 8), trim);
+        leaf.position.set(side * 0.12, 0.15, 0);
+        leaf.scale.set(1.35, 0.28, 0.68);
+        leaf.rotation.z = side * -0.45;
+        leaf.userData.baseMaterial = trim;
+        group.add(leaf);
+      });
     } else if (quest.kind === 'star') {
-      const star = new THREE.Mesh(new THREE.TetrahedronGeometry(0.32, 1), material);
+      const starShape = new THREE.Shape();
+      for (let point = 0; point < 10; point += 1) {
+        const radius = point % 2 === 0 ? 0.3 : 0.14;
+        const angle = -Math.PI / 2 + point * Math.PI / 5;
+        const x = Math.cos(angle) * radius;
+        const y = Math.sin(angle) * radius;
+        if (point === 0) starShape.moveTo(x, y);
+        else starShape.lineTo(x, y);
+      }
+      starShape.closePath();
+      const star = new THREE.Mesh(new THREE.ExtrudeGeometry(starShape, { depth: 0.09, bevelEnabled: true, bevelSize: 0.025, bevelThickness: 0.025, bevelSegments: 2 }), material);
       star.position.y = 0.34;
-      star.rotation.set(0.4, 0.2, 0.6);
+      star.position.z = -0.045;
+      star.rotation.set(-Math.PI / 2, 0, 0.08);
+      star.scale.setScalar(0.9);
       star.userData.baseMaterial = material;
+      star.userData.ritualAnimated = true;
+      star.userData.baseY = star.position.y;
       group.add(star);
       const halo = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.018, 8, 36), trim);
       halo.position.y = 0.34;
+      halo.rotation.x = Math.PI / 2;
       halo.userData.baseMaterial = trim;
+      halo.userData.ritualAnimated = true;
+      halo.userData.baseY = halo.position.y;
       group.add(halo);
     } else if (quest.kind === 'bell') {
       const bell = new THREE.Mesh(new THREE.SphereGeometry(0.23, 18, 12), material);
       bell.position.y = 0.28;
       bell.scale.set(1, 0.78, 1);
       bell.userData.baseMaterial = material;
+      bell.userData.ritualAnimated = true;
+      bell.userData.baseY = bell.position.y;
       group.add(bell);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.028, 8, 26), trim);
+      rim.position.y = 0.16;
+      rim.rotation.x = Math.PI / 2;
+      rim.userData.baseMaterial = trim;
+      group.add(rim);
+      const clapper = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), trim);
+      clapper.position.y = 0.11;
+      clapper.userData.baseMaterial = trim;
+      group.add(clapper);
       const handle = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.018, 6, 18), trim);
       handle.position.y = 0.48;
       handle.rotation.x = Math.PI / 2;
       handle.userData.baseMaterial = trim;
       group.add(handle);
     } else {
-      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.42, 8), material);
+      const glass = new THREE.MeshPhysicalMaterial({
+        color: quest.color,
+        roughness: 0.18,
+        transmission: 0.18,
+        clearcoat: 0.7,
+        emissive: quest.color,
+        emissiveIntensity: 0.32,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.42, 8), glass);
       lantern.position.y = 0.3;
-      lantern.userData.baseMaterial = material;
+      lantern.userData.baseMaterial = glass;
+      lantern.userData.ritualAnimated = true;
+      lantern.userData.baseY = lantern.position.y;
       group.add(lantern);
       const cap = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.025, 8, 18), trim);
       cap.position.y = 0.54;
       cap.rotation.x = Math.PI / 2;
       cap.userData.baseMaterial = trim;
       group.add(cap);
+      const glowCore = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), material);
+      glowCore.position.y = 0.3;
+      glowCore.userData.baseMaterial = material;
+      glowCore.userData.ritualAnimated = true;
+      glowCore.userData.ritualOffset = 1.1;
+      glowCore.userData.baseY = glowCore.position.y;
+      group.add(glowCore);
+      [-1, 1].forEach((side) => {
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 6), trim);
+        rail.position.set(side * 0.18, 0.3, 0);
+        rail.userData.baseMaterial = trim;
+        group.add(rail);
+      });
     }
 
     this.placeOnPlanet(
@@ -2444,7 +2995,7 @@ export class PlanetGame {
       this.config.radius + terrainHeight(new THREE.Vector3(...quest.normal), this.config.seed) + 0.16,
     );
     group.traverse((child) => {
-      child.castShadow = true;
+      if (child instanceof THREE.Mesh) child.castShadow = !child.userData.targetCue;
     });
     this.questGroups.set(quest.index, group);
     this.questNormals.set(quest.index, new THREE.Vector3(...quest.normal).normalize());
@@ -2453,9 +3004,15 @@ export class PlanetGame {
 
   private getTargetScreenMarker(): GameSnapshot['targetScreen'] {
     const index = this.getNextQuestIndex();
-    if (index === null || !this.config) return null;
-    const group = this.questGroups.get(index);
-    const normal = this.questNormals.get(index);
+    if (!this.config || !this.save) return null;
+    const portalTarget = index === null && (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK;
+    const targetKind = portalTarget ? 'portal' : 'quest';
+    const group = portalTarget ? this.portal : index !== null ? this.questGroups.get(index) : undefined;
+    const normal = portalTarget
+      ? new THREE.Vector3(...this.config.portalNormal).normalize()
+      : index !== null
+        ? this.questNormals.get(index)
+        : undefined;
     if (!group || !normal) return null;
 
     group.getWorldPosition(this.screenWorldPosition);
@@ -2484,7 +3041,7 @@ export class PlanetGame {
       rawY <= bottomLimit;
 
     if (visible) {
-      return { questIndex: index, x: rawX, y: rawY, angle: 0, visible: true };
+      return { targetKind, questIndex: index, x: rawX, y: rawY, angle: 0, visible: true };
     }
 
     const surfaceDirection = normal.clone().addScaledVector(this.playerNormal, -normal.dot(this.playerNormal));
@@ -2512,7 +3069,7 @@ export class PlanetGame {
     const y = THREE.MathUtils.clamp(centerY + screenDirection.y * edgeScale, topLimit, bottomLimit);
     const angle = Math.atan2(screenDirection.x, -screenDirection.y);
 
-    return { questIndex: index, x, y, angle, visible: false };
+    return { targetKind, questIndex: index, x, y, angle, visible: false };
   }
 
   private createQuestMarkerSprite(color: string): THREE.Sprite {
@@ -2702,6 +3259,24 @@ export class PlanetGame {
     this.portal.visible = true;
     this.setPortalActive(false);
     this.planetRoot.add(this.portal);
+  }
+
+  private attachMemorySeedAsset(portalAtRequest: THREE.Group): void {
+    this.memorySeedLoading = true;
+    const token = ++this.memorySeedLoadToken;
+    void import('./MemorySeedAsset').then(({ loadMemorySeedAsset }) => loadMemorySeedAsset()).then((asset) => {
+      if (this.disposed || token !== this.memorySeedLoadToken || portalAtRequest !== this.portal) {
+        this.disposeObject(asset);
+        return;
+      }
+      asset.position.set(0, 0.76, 0.08);
+      asset.rotation.set(0.04, Math.PI, 0);
+      asset.visible = Boolean(this.save && (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK);
+      asset.userData.memorySeedRoot = true;
+      portalAtRequest.add(asset);
+      this.memorySeed = asset;
+      this.memorySeedLoading = false;
+    });
   }
 
   private updatePortalState(): void {
@@ -2941,19 +3516,66 @@ export class PlanetGame {
     }
   }
 
+  private getRitualSnapshot(): GameSnapshot['ritual'] {
+    if (!this.config) return null;
+    if (this.activeRitual) {
+      const ritual = this.activeRitual;
+      const timing = ritual.kind === 'bell'
+        ? (ritual.timer % BELL_BEAT_SECONDS) / BELL_BEAT_SECONDS
+        : ritual.progress / Math.max(1, ritual.required);
+      return {
+        questIndex: ritual.questIndex,
+        kind: ritual.kind,
+        progress: ritual.progress,
+        required: ritual.required,
+        prompt: getRitualPrompt(ritual.kind, ritual.progress, ritual.required, ritual.beatReady),
+        timing,
+        beatReady: ritual.beatReady,
+      };
+    }
+    if (this.nearQuestIndex === null) return null;
+    const quest = this.config.quests[this.nearQuestIndex];
+    const definition = getRitualDefinition(quest.kind);
+    return {
+      questIndex: this.nearQuestIndex,
+      kind: quest.kind,
+      progress: 0,
+      required: definition.required,
+      prompt: definition.readyPrompt,
+      timing: 0,
+      beatReady: false,
+    };
+  }
+
+  private showMessage(message: string, duration: number): void {
+    this.activeMessage = message;
+    this.activeMessageTimer = duration;
+    this.emitSnapshot();
+  }
+
   private emitSnapshot(message = ''): void {
     if (!this.config || !this.save) return;
+    if (message) {
+      this.activeMessage = message;
+      this.activeMessageTimer = Math.max(this.activeMessageTimer, 2.4);
+    }
     const info = this.renderer.info;
+    const allComplete = (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK;
     const snapshot: GameSnapshot = {
       planetName: this.config.name,
       completedMask: this.save.completedMask,
       nearQuestIndex: this.nearQuestIndex,
       targetScreen: this.getTargetScreenMarker(),
-      allComplete: (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK,
+      ritual: this.getRitualSnapshot(),
+      allComplete,
+      portalReady: allComplete,
+      portalNear: this.portalNear,
       transporting: this.transporting,
       boostActive: this.boostTimer > 0,
       boostReady: this.boostCooldown <= 0,
-      activeMessage: message,
+      boostCooldown: THREE.MathUtils.clamp(this.boostCooldown / BOOST_COOLDOWN, 0, 1),
+      hasMoved: this.hasMoved,
+      activeMessage: this.activeMessage,
       renderer: {
         calls: info.render.calls,
         triangles: info.render.triangles,
@@ -3084,6 +3706,64 @@ export class PlanetGame {
     return this.config.quests.find((quest) => (this.save!.completedMask & (1 << quest.index)) === 0)?.index ?? null;
   }
 
+  private getTextState(): object {
+    const questStates = this.config?.quests.map((quest) => ({
+      index: quest.index,
+      title: quest.title,
+      kind: quest.kind,
+      complete: Boolean(this.save && (this.save.completedMask & (1 << quest.index)) !== 0),
+      surfaceNormal: quest.normal,
+    })) ?? [];
+    const nextQuestIndex = this.getNextQuestIndex();
+    const portalReady = Boolean(this.save && (this.save.completedMask & ALL_QUESTS_MASK) === ALL_QUESTS_MASK);
+    const targetNormal = portalReady
+      ? this.config?.portalNormal
+      : nextQuestIndex !== null
+        ? this.config?.quests[nextQuestIndex]?.normal
+        : null;
+    const angularDistance = targetNormal
+      ? this.playerNormal.angleTo(new THREE.Vector3(...targetNormal).normalize())
+      : null;
+    return {
+      coordinateSystem: 'Positions are unit surface normals on a sphere: +x right, +y up, +z forward; angularDistance is radians.',
+      mode: this.transporting
+        ? 'transporting'
+        : this.paused
+          ? 'paused'
+          : this.portalNear
+            ? 'memory-gate'
+            : this.activeRitual
+              ? 'ritual'
+              : 'explore',
+      planet: {
+        name: this.config?.name,
+        archetype: this.config?.archetype,
+        number: this.save?.planetNumber,
+        completedMask: this.save?.completedMask,
+        memorySeeds: this.save?.memorySeeds,
+      },
+      player: {
+        surfaceNormal: this.playerNormal.toArray(),
+        moving: this.playerIsMoving,
+        jumpHeight: Number(this.jumpHeight.toFixed(3)),
+      },
+      quests: questStates,
+      target: {
+        kind: portalReady ? 'portal' : nextQuestIndex !== null ? 'quest' : null,
+        questIndex: nextQuestIndex,
+        surfaceNormal: targetNormal,
+        angularDistance: angularDistance === null ? null : Number(angularDistance.toFixed(3)),
+      },
+      ritual: this.getRitualSnapshot(),
+      portal: { ready: portalReady, nearby: this.portalNear, memorySeedLoaded: Boolean(this.memorySeed) },
+      ability: {
+        boostReady: this.boostCooldown <= 0,
+        boostCooldownSeconds: Number(this.boostCooldown.toFixed(2)),
+      },
+      message: this.activeMessage,
+    };
+  }
+
   private bindEvents(): void {
     window.addEventListener('resize', this.resize);
     window.addEventListener('keydown', this.onKeyDown);
@@ -3110,6 +3790,12 @@ export class PlanetGame {
 
   private onKeyDown = (event: KeyboardEvent): void => {
     if (this.isTypingTarget(event.target)) return;
+    if (event.code === 'KeyF') {
+      event.preventDefault();
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void (this.container.closest('.app-shell') ?? this.container).requestFullscreen();
+      return;
+    }
     if (event.code === 'Space') {
       event.preventDefault();
       this.triggerJump();
@@ -3243,7 +3929,14 @@ export class PlanetGame {
       },
     };
     const game = this;
-    (window as typeof window & { __THREE_GAME_DIAGNOSTICS__?: unknown }).__THREE_GAME_DIAGNOSTICS__ = diagnostics;
+    const gameWindow = window as typeof window & {
+      render_game_to_text?: () => string;
+      advanceTime?: (milliseconds: number) => void;
+      __THREE_GAME_DIAGNOSTICS__?: unknown;
+    };
+    gameWindow.__THREE_GAME_DIAGNOSTICS__ = diagnostics;
+    gameWindow.render_game_to_text = this.renderGameToTextHook;
+    gameWindow.advanceTime = this.advanceTimeHook;
   }
 
   private disposeObject(object: THREE.Object3D): void {

@@ -2,22 +2,27 @@ export const QUEST_COUNT = 5;
 export const ALL_QUESTS_MASK = (1 << QUEST_COUNT) - 1;
 
 export type QuestKind = 'sprout' | 'crystal' | 'star' | 'bell' | 'lantern';
-export type PlanetArchetype =
-  | 'garden'
-  | 'ocean'
-  | 'ringed'
-  | 'forest'
-  | 'mechanical'
-  | 'civilized'
-  | 'rock'
-  | 'crystal';
+export const PLANET_ARCHETYPES = [
+  'garden',
+  'ocean',
+  'ringed',
+  'forest',
+  'mechanical',
+  'civilized',
+  'rock',
+  'crystal',
+] as const;
+export type PlanetArchetype = (typeof PLANET_ARCHETYPES)[number];
 
 export interface SaveState {
-  version: 1;
+  version: 2;
   planetNumber: number;
   seed: number;
   completedMask: number;
   completedPlanets: number;
+  memorySeeds: number;
+  discoveredArchetypes: number;
+  previousArchetype: PlanetArchetype | null;
   updatedAt: number;
 }
 
@@ -71,21 +76,39 @@ export interface RendererStats {
   fps: number;
 }
 
+export interface RitualSnapshot {
+  questIndex: number;
+  kind: QuestKind;
+  progress: number;
+  required: number;
+  prompt: string;
+  timing: number;
+  beatReady: boolean;
+}
+
+export interface TargetScreenMarker {
+  targetKind: 'quest' | 'portal';
+  questIndex: number | null;
+  x: number;
+  y: number;
+  angle: number;
+  visible: boolean;
+}
+
 export interface GameSnapshot {
   planetName: string;
   completedMask: number;
   nearQuestIndex: number | null;
-  targetScreen: {
-    questIndex: number;
-    x: number;
-    y: number;
-    angle: number;
-    visible: boolean;
-  } | null;
+  targetScreen: TargetScreenMarker | null;
+  ritual: RitualSnapshot | null;
   allComplete: boolean;
+  portalReady: boolean;
+  portalNear: boolean;
   transporting: boolean;
   boostActive: boolean;
   boostReady: boolean;
+  boostCooldown: number;
+  hasMoved: boolean;
   activeMessage: string;
   renderer: RendererStats;
 }
